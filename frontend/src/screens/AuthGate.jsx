@@ -75,7 +75,7 @@ export default function AuthGate({ onAuthenticated, onToast, onTrackEvent }) {
       <div className="mb-7 text-center">
         <div className="inline-flex items-center gap-2 rounded-full border border-gold/30 bg-gold/10 px-3.5 py-1 font-mono text-[11px] font-bold uppercase tracking-[0.18em] text-gold">
           <Sparkles className="h-3.5 w-3.5" />
-          Dec 22 • ₹800 Cap
+          Dec 22 • ₹100 Cap
         </div>
         <h1 className="mt-4 font-display text-4xl font-extrabold leading-[1.06] tracking-tight text-white">
           SANTA at <span className="text-candy">ESHWARA</span> Nilayam

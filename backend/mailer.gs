@@ -57,7 +57,7 @@ var Mailer = (function () {
       '</h1>' +
       bodyHtml +
       '<div style="margin-top:24px;padding-top:16px;border-top:1px solid rgba(255,255,255,0.08);font-size:12px;color:#94A3B8;">' +
-      'Budget cap: &#8377;800 &middot; No coffee mugs pls &middot; Keep it chaotic &amp; wholesome' +
+      'Budget cap: &#8377;100 &middot; No coffee mugs pls &middot; Keep it chaotic &amp; wholesome' +
       '</div>' +
       '</div>' +
       '</div>'
@@ -117,7 +117,7 @@ var Mailer = (function () {
         safeName +
         '! The Secret Santa vault at Eshwara Nilayam is officially unlocked. ' +
         'Spin the wheel to meet your target (budget cap: <strong>&#8377;' +
-        escapeHtml(String(maxBudget || 800)) +
+        escapeHtml(String(maxBudget || 100)) +
         '</strong>).' +
         '</p>' +
         ctaHtml +
@@ -135,7 +135,7 @@ var Mailer = (function () {
         '!\n\nThe Secret Santa wheel is now LIVE. Log in and spin to see your match' +
         (appUrl ? ': ' + appUrl : '.') +
         '\nBudget cap: Rs. ' +
-        (maxBudget || 800) +
+        (maxBudget || 100) +
         '\n\nSANTA at ESHWARA Nilayam',
       htmlBody: htmlBody,
       name: DEFAULT_EVENT_NAME,

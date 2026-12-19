@@ -41,7 +41,7 @@ export async function generateStoryCardBlob({
   name,
   elfNumber,
   vibeTag,
-  maxBudget = 800,
+  maxBudget = 100,
   phase = 'REGISTRATION',
 }) {
   if (document.fonts && document.fonts.ready) {

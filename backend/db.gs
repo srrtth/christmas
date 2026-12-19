@@ -12,7 +12,7 @@ var Db = (function () {
     phase: 'REGISTRATION',
     spinUnlockIso: '2026-12-22T00:00:00+05:30',
     enforceUnlockTime: true,
-    maxBudget: 800,
+    maxBudget: 100,
     exclusions: [],
     shuffledAt: null,
     closedAt: null,
