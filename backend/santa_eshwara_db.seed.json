@@ -1,0 +1,17 @@
+{
+  "config": {
+    "eventName": "SANTA at ESHWARA Nilayam",
+    "phase": "REGISTRATION",
+    "spinUnlockIso": "2026-12-22T00:00:00+05:30",
+    "enforceUnlockTime": true,
+    "maxBudget": 800,
+    "exclusions": [],
+    "shuffledAt": null,
+    "closedAt": null,
+    "launchEmailsSentTo": []
+  },
+  "users": [],
+  "elfPings": [],
+  "metadata": [],
+  "feedback": []
+}
