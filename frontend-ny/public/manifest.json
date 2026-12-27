@@ -1,0 +1,19 @@
+{
+  "name": "New Year Party 2027",
+  "short_name": "NYE 2027",
+  "description": "New Year's Eve registration, 3-act RSVP journey, and live party portal.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#06080D",
+  "theme_color": "#06080D",
+  "icons": [
+    {
+      "src": "./placeholders/app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

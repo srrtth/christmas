@@ -16,6 +16,7 @@ frontend/.env.*
 
 # clasp local config (contains scriptId)
 backend/.clasp.json
+backend-ny/.clasp.json
 .clasprc.json
 
 # OS / Editor

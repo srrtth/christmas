@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "config": {
+    "appName": "New Year at Eshwara Nilayam",
+    "eventDateIso": "2026-12-31T20:00:00+05:30",
+    "phase": "RSVP",
+    "neutralNoEmailSubject": "Update regarding your invite",
+    "features": {
+      "countdown": false,
+      "games": false
+    }
+  },
+  "users": [],
+  "adminSessions": [],
+  "campaigns": [],
+  "emailOutbox": [],
+  "stage2Slots": {}
+}

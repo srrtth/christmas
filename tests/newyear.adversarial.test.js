@@ -1,0 +1,951 @@
+'use strict';
+
+/**
+ * Adversarial Test Suite for New Year Party App (`backend-ny/*.gs`).
+ * Derived directly from Stage 1 requirements — covers:
+ *  - Uniqueness & validation (phone, email, username, PIN)
+ *  - Resumable registration (no duplicates, no lost progress, welcome email on completion)
+ *  - Phone/Email + PIN login, persistent multi-device sessions, hashed PINs
+ *  - Rate limiting & persistent lockout across cache eviction
+ *  - PIN reset by email (neutral response, wrong OTP lockout, session revocation, unlock)
+ *  - Full 3-act RSVP state machine (Yes/No/Apology same-act restart/Change RSVP)
+ *  - Exact No popup message, neutral email subject, max 1 No email per act per user
+ *  - Email outbox dedupe, IST scheduling, transient failure retry, quota deferral
+ *  - Admin RBAC isolation (guest token rejected) & Projector PII stripping
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const BACKEND_DIR = path.join(__dirname, '..', 'backend-ny');
+const ADMIN_USER = 'sarath_admin';
+const ADMIN_PASS = 'NyeAdmin#2027';
+const ADMIN_PASS_HASH = crypto.createHash('sha256').update(ADMIN_PASS).digest('hex');
+
+// Valid tiny base64 JPEG-like payload (>100 bytes so size check passes)
+const FAKE_JPEG_B64 = Buffer.alloc(180, 0xaa).toString('base64');
+const FAKE_PHOTO_URL = `data:image/jpeg;base64,${FAKE_JPEG_B64}`;
+
+function createNyHarness(options = {}) {
+  const seedPath = ['newyear_db.seed.json', 'newyear_db.json.json']
+    .map((f) => path.join(BACKEND_DIR, f))
+    .find((p) => fs.existsSync(p));
+  const seed = seedPath
+    ? JSON.parse(fs.readFileSync(seedPath, 'utf8'))
+    : { schemaVersion: 1, config: {}, users: [], adminSessions: [], campaigns: [], emailOutbox: [], stage2Slots: {} };
+  let fileContent = JSON.stringify(options.initialDb || seed);
+  const driveFiles = new Map();
+  let nextFileNum = 1;
+  const cacheStore = new Map();
+  const propStore = new Map(
+    Object.entries({
+      DRIVE_FILE_ID: 'ny_db_file_1',
+      GAMES_DRIVE_FILE_ID: 'ny_games_db_file_1',
+      PHOTOS_FOLDER_ID: 'ny_photos_folder_1',
+      APP_NAME: 'New Year Test Party',
+      APP_URL: 'https://example.test/ny',
+      SENDER_NAME: 'NYE Host',
+      ADMIN_USERNAME: ADMIN_USER,
+      ADMIN_PASSWORD_HASH: ADMIN_PASS_HASH,
+      ...(options.properties || {}),
+    })
+  );
+  let gamesFileContent = JSON.stringify({
+    schemaVersion: 1,
+    gameConfig: { isOpen: true, leaderboardFrozen: false, frozenAtIso: null, frozenSnapshot: null, maxTries: 3 },
+    players: {},
+    announcements: [],
+    resetHistory: [],
+  });
+  const mockGamesDbFile = {
+    getBlob: () => ({ getDataAsString: () => gamesFileContent }),
+    setContent: (next) => {
+      gamesFileContent = next;
+    },
+    getId: () => 'ny_games_db_file_1',
+  };
+  const sentEmails = [];
+  const trashedFiles = [];
+  let lockHeld = false;
+  let remainingQuota = options.emailQuota !== undefined ? options.emailQuota : 100;
+  let mailSendHook = options.mailSendHook || null;
+
+  const mockDbFile = {
+    getBlob: () => ({ getDataAsString: () => fileContent }),
+    setContent: (next) => {
+      fileContent = next;
+    },
+  };
+
+  const mockFolder = {
+    getId: () => 'ny_photos_folder_1',
+    getName: () => 'newyear_photos',
+    getFiles: () => {
+      const entries = Array.from(driveFiles.entries());
+      let idx = 0;
+      return {
+        hasNext: () => idx < entries.length,
+        next: () => {
+          const [id, st] = entries[idx++];
+          return {
+            getId: () => id,
+            getName: () => st.name,
+            getSize: () => st.bytes.length,
+            getMimeType: () => st.mimeType,
+            isTrashed: () => trashedFiles.includes(id),
+            getDateCreated: () => new Date(),
+          };
+        },
+      };
+    },
+    createFile: (blob) => {
+      const id = `drive_photo_${nextFileNum++}`;
+      driveFiles.set(id, { bytes: blob._bytes, mimeType: blob._mime, name: blob._name });
+      return { getId: () => id };
+    },
+  };
+
+  const mockLock = {
+    waitLock: () => {
+      lockHeld = true;
+    },
+    hasLock: () => lockHeld,
+    releaseLock: () => {
+      lockHeld = false;
+    },
+  };
+
+  const sandbox = {
+    console: { log: () => {}, error: () => {} },
+    Date,
+    Math,
+    JSON,
+    Object,
+    Array,
+    String,
+    Number,
+    Boolean,
+    RegExp,
+    Error,
+    parseInt,
+    isNaN,
+    isFinite,
+    DriveApp: {
+      getFileById: (id) => {
+        if (id === 'ny_db_file_1') return mockDbFile;
+        if (id === 'ny_games_db_file_1') return mockGamesDbFile;
+        const stored = driveFiles.get(id);
+        if (!stored) throw new Error('File not found: ' + id);
+        return {
+          getBlob: () => ({
+            getBytes: () => stored.bytes,
+            getContentType: () => stored.mimeType,
+          }),
+          getId: () => id,
+          getName: () => stored.name,
+          getSize: () => stored.bytes.length,
+          isTrashed: () => trashedFiles.includes(id),
+          getParents: () => {
+            let sent = false;
+            return {
+              hasNext: () => !sent,
+              next: () => {
+                sent = true;
+                return { getId: () => 'ny_photos_folder_1', getName: () => 'newyear_photos' };
+              },
+            };
+          },
+          setTrashed: (flag) => {
+            if (flag) trashedFiles.push(id);
+          },
+        };
+      },
+      getFolderById: () => mockFolder,
+    },
+    LockService: { getScriptLock: () => mockLock },
+    CacheService: {
+      getScriptCache: () => ({
+        get: (k) => (cacheStore.has(k) ? cacheStore.get(k) : null),
+        put: (k, v) => cacheStore.set(k, String(v)),
+        remove: (k) => cacheStore.delete(k),
+      }),
+    },
+    PropertiesService: {
+      getScriptProperties: () => ({
+        getProperty: (k) => (propStore.has(k) ? propStore.get(k) : null),
+      }),
+    },
+    MailApp: {
+      getRemainingDailyQuota: () => remainingQuota,
+      sendEmail: (payload) => {
+        if (mailSendHook) mailSendHook(payload, sentEmails.length);
+        remainingQuota -= 1;
+        sentEmails.push(payload);
+      },
+    },
+    UrlFetchApp: {
+      fetch: () => {
+        throw new Error('Unexpected UrlFetchApp call in MailApp mode');
+      },
+    },
+    Utilities: {
+      DigestAlgorithm: { SHA_256: 'SHA_256' },
+      Charset: { UTF_8: 'UTF_8' },
+      getUuid: () => crypto.randomUUID(),
+      computeDigest: (_alg, input) => {
+        const buf = crypto.createHash('sha256').update(String(input), 'utf8').digest();
+        return Array.from(buf, (b) => (b > 127 ? b - 256 : b));
+      },
+      base64Decode: (b64) => Array.from(Buffer.from(b64, 'base64')),
+      base64Encode: (bytes) => Buffer.from(bytes.map((b) => (b < 0 ? b + 256 : b))).toString('base64'),
+      newBlob: (bytes, mime, name) => ({ _bytes: bytes, _mime: mime, _name: name }),
+    },
+    ContentService: {
+      MimeType: { JSON: 'application/json' },
+      createTextOutput: (txt) => ({
+        _text: txt,
+        setMimeType() {
+          return this;
+        },
+        getContent() {
+          return txt;
+        },
+      }),
+    },
+  };
+
+  vm.createContext(sandbox);
+  for (const file of ['db.gs', 'auth.gs', 'mailer.gs', 'games.gs', 'main.gs']) {
+    const code = fs.readFileSync(path.join(BACKEND_DIR, file), 'utf8');
+    vm.runInContext(code, sandbox, { filename: file });
+  }
+
+  function call(action, payload = {}, token = '') {
+    const raw = JSON.stringify({ action, token, payload });
+    const res = sandbox.doPost({ postData: { contents: raw } });
+    return JSON.parse(res.getContent());
+  }
+
+  return {
+    call,
+    sandbox,
+    sentEmails,
+    trashedFiles,
+    cacheStore,
+    getDb: () => JSON.parse(fileContent),
+    setDb: (next) => {
+      fileContent = JSON.stringify(next);
+    },
+    setMailHook: (fn) => {
+      mailSendHook = fn;
+    },
+    setQuota: (q) => {
+      remainingQuota = q;
+    },
+  };
+}
+
+function registerCompleteGuest(h, { username, phone, email, pin }) {
+  const step1 = h.call('auth.registerStart', { username, phone, email, pin });
+  assert.equal(step1.ok, true, JSON.stringify(step1));
+  const token = step1.data.token;
+
+  // Extract 6-digit verification OTP sent on signup
+  const verifyEmail = h.sentEmails.find((e) => e.to === email.toLowerCase() && e.subject === 'Your party entry code');
+  assert.ok(verifyEmail, 'Expected verification OTP email on signup');
+  assert.ok(verifyEmail.htmlBody && verifyEmail.htmlBody.includes('Sree Eshwara Nilayam'), 'Expected branded HTML body');
+  const otpMatch = /\b(\d{6})\b/.exec(verifyEmail.body);
+  assert.ok(otpMatch, 'Expected 6-digit OTP in verification email');
+
+  const verified = h.call('auth.verifyEmailOtp', { otp: otpMatch[1] }, token);
+  assert.equal(verified.ok, true, JSON.stringify(verified));
+  assert.equal(verified.data.state.me.emailVerified, true);
+
+  const step2 = h.call(
+    'photo.upload',
+    { dataUrl: FAKE_PHOTO_URL, thumbDataUrl: FAKE_PHOTO_URL },
+    token
+  );
+  assert.equal(step2.ok, true, JSON.stringify(step2));
+  return { token, state: step2.data.state };
+}
+
+/* ==================== Registration & Uniqueness ==================== */
+
+test('rejects duplicate phone/email/username and invalid inputs on server', () => {
+  const h = createNyHarness();
+  const r1 = h.call('auth.registerStart', {
+    username: 'Alice_01',
+    phone: '9876543210',
+    email: 'ALICE@example.com',
+    pin: '1234',
+  });
+  assert.equal(r1.ok, true);
+
+  // Case-insensitive email & username + normalized phone (+91) must conflict
+  const dup = h.call('auth.registerStart', {
+    username: 'alice_01',
+    phone: '+91 98765-43210',
+    email: 'alice@example.com',
+    pin: '9999', // different PIN must NOT leak or overwrite draft
+  });
+  assert.equal(dup.ok, false);
+
+  // Separate user reusing just phone
+  const dupPhone = h.call('auth.registerStart', {
+    username: 'bob_01',
+    phone: '09876543210',
+    email: 'bob@example.com',
+    pin: '4321',
+  });
+  assert.equal(dupPhone.ok, false);
+  assert.equal(dupPhone.error.code, 'FIELD_TAKEN');
+  assert.ok(dupPhone.error.details.fields.phone);
+
+  // Invalid PIN lengths
+  const badPin = h.call('auth.registerStart', {
+    username: 'carol_01',
+    phone: '9123456789',
+    email: 'carol@example.com',
+    pin: '12',
+  });
+  assert.equal(badPin.ok, false);
+  assert.equal(badPin.error.code, 'INVALID_PIN');
+});
+
+test('resumable registration sends OTP first, allows fixing mistyped email, and sends Welcome once on completion', () => {
+  const h = createNyHarness();
+  const s1 = h.call('auth.registerStart', {
+    username: 'sarath',
+    phone: '9876543210',
+    email: 'tyop@example.com',
+    pin: '2027',
+  });
+  assert.equal(s1.ok, true);
+  assert.equal(s1.data.state.me.emailVerified, false);
+  assert.equal(s1.data.state.me.registrationStatus, 'pending_email_otp');
+  assert.equal(h.sentEmails.length, 1); // OTP only, no welcome yet
+
+  // Fix mistyped email before verifying -> sends fresh OTP to corrected address
+  const fixed = h.call('auth.updatePendingEmail', { email: 'sarath@example.com' }, s1.data.token);
+  assert.equal(fixed.ok, true);
+  assert.equal(fixed.data.state.me.email, 'sarath@example.com');
+  const otpMatch = /\b(\d{6})\b/.exec(h.sentEmails[h.sentEmails.length - 1].body);
+  assert.ok(otpMatch);
+
+  // Wrong OTP burns attempt
+  const wrong = h.call('auth.verifyEmailOtp', { otp: '000000' === otpMatch[1] ? '111111' : '000000' }, s1.data.token);
+  assert.equal(wrong.ok, false);
+  assert.equal(wrong.error.code, 'INVALID_OTP');
+
+  // Correct OTP activates pending_photo
+  const verified = h.call('auth.verifyEmailOtp', { otp: otpMatch[1] }, s1.data.token);
+  assert.equal(verified.ok, true);
+  assert.equal(verified.data.state.me.emailVerified, true);
+  assert.equal(verified.data.state.me.registrationStatus, 'pending_photo');
+
+  // Retry step 1 with same credentials -> resumes without duplicating
+  const resumed = h.call('auth.registerStart', {
+    username: 'sarath',
+    phone: '9876543210',
+    email: 'sarath@example.com',
+    pin: '2027',
+  });
+  assert.equal(resumed.ok, true);
+  assert.equal(resumed.data.resumed, true);
+  assert.equal(h.getDb().users.length, 1);
+
+  // Cannot enter RSVP before photo upload
+  const blocked = h.call('rsvp.startOrResume', {}, resumed.data.token);
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.error.code, 'REGISTRATION_INCOMPLETE');
+
+  // Complete with photo upload -> Welcome email sent
+  const up1 = h.call('photo.upload', { dataUrl: FAKE_PHOTO_URL, thumbDataUrl: FAKE_PHOTO_URL }, resumed.data.token);
+  assert.equal(up1.ok, true);
+  assert.equal(up1.data.state.me.registrationStatus, 'complete');
+  const welcomes = h.sentEmails.filter((e) => /Welcome/i.test(e.subject));
+  assert.equal(welcomes.length, 1);
+
+  // Replacing photo trashes old files and does NOT re-send Welcome email
+  const up2 = h.call('photo.upload', { dataUrl: FAKE_PHOTO_URL, thumbDataUrl: FAKE_PHOTO_URL }, resumed.data.token);
+  assert.equal(up2.ok, true);
+  assert.equal(h.sentEmails.filter((e) => /Welcome/i.test(e.subject)).length, 1);
+  assert.equal(h.trashedFiles.length, 2);
+});
+
+/* ==================== Security: Hashed PINs, Lockout, Reset ==================== */
+
+test('PIN is hashed with random salt and never stored raw; login works via phone or email', () => {
+  const h = createNyHarness();
+  registerCompleteGuest(h, {
+    username: 'guest1',
+    phone: '9876543211',
+    email: 'guest1@example.com',
+    pin: '482915',
+  });
+  const stored = h.getDb().users[0];
+  assert.ok(stored.pinHash && stored.pinSalt);
+  assert.notEqual(stored.pinHash, '482915');
+  assert.equal(JSON.stringify(stored).includes('482915'), false);
+
+  const byPhone = h.call('auth.login', { identifier: '9876543211', pin: '482915' });
+  assert.equal(byPhone.ok, true);
+
+  const byEmail = h.call('auth.login', { identifier: 'GUEST1@EXAMPLE.COM', pin: '482915' });
+  assert.equal(byEmail.ok, true);
+});
+
+test('persistent lockout survives cache eviction after 5 wrong PIN attempts', () => {
+  const h = createNyHarness();
+  registerCompleteGuest(h, {
+    username: 'lockeduser',
+    phone: '9000000001',
+    email: 'locked@example.com',
+    pin: '1357',
+  });
+
+  for (let i = 0; i < 4; i++) {
+    const fail = h.call('auth.login', { identifier: 'locked@example.com', pin: '0000' });
+    assert.equal(fail.ok, false);
+    assert.equal(fail.error.code, 'INVALID_CREDENTIALS');
+  }
+
+  const fifth = h.call('auth.login', { identifier: 'locked@example.com', pin: '0000' });
+  assert.equal(fifth.ok, false);
+  assert.equal(fifth.error.code, 'ACCOUNT_LOCKED');
+
+  // Even after clearing CacheService completely, persisted user.auth lockout holds!
+  h.cacheStore.clear();
+  const stillLocked = h.call('auth.login', { identifier: 'locked@example.com', pin: '1357' });
+  assert.equal(stillLocked.ok, false);
+  assert.equal(stillLocked.error.code, 'ACCOUNT_LOCKED');
+});
+
+test('PIN reset by email unlocks account, revokes old sessions, and issues new session', () => {
+  const h = createNyHarness();
+  const guest = registerCompleteGuest(h, {
+    username: 'resetme',
+    phone: '9000000002',
+    email: 'resetme@example.com',
+    pin: '1111',
+  });
+
+  // Neutral response for unknown email
+  const ghost = h.call('auth.requestPinReset', { email: 'nobody@example.com' });
+  assert.equal(ghost.ok, true);
+
+  // Lock the user first
+  for (let i = 0; i < 5; i++) {
+    h.call('auth.login', { identifier: 'resetme@example.com', pin: '9999' });
+  }
+
+  const req = h.call('auth.requestPinReset', { email: 'resetme@example.com' });
+  assert.equal(req.ok, true);
+  const resetEmail = h.sentEmails[h.sentEmails.length - 1];
+  const otpMatch = /\b(\d{6})\b/.exec(resetEmail.body);
+  assert.ok(otpMatch, 'Reset email should contain 6-digit OTP');
+
+  const confirm = h.call('auth.confirmPinReset', {
+    email: 'resetme@example.com',
+    otp: otpMatch[1],
+    newPin: '567890',
+  });
+  assert.equal(confirm.ok, true);
+
+  // Old session must be revoked
+  const oldState = h.call('user.getState', {}, guest.token);
+  assert.equal(oldState.ok, false);
+  assert.equal(oldState.error.code, 'UNAUTHORIZED');
+
+  // New PIN logs in cleanly
+  const relogin = h.call('auth.login', { identifier: '9000000002', pin: '567890' });
+  assert.equal(relogin.ok, true);
+});
+
+/* ==================== RSVP 3-Act State Machine & No Emails ==================== */
+
+test('RSVP enforces act order, same-act retry after No, max 1 neutral email per act per user, and change RSVP', () => {
+  const h = createNyHarness();
+  const g = registerCompleteGuest(h, {
+    username: 'arjuna',
+    phone: '9888888888',
+    email: 'arjuna@example.com',
+    pin: '2027',
+  });
+  h.sentEmails.length = 0; // ignore welcome email for count assertions
+
+  // Illegal skip straight to Act 3
+  const skip = h.call('rsvp.answerYes', { act: 3 }, g.token);
+  assert.equal(skip.ok, false);
+  assert.equal(skip.error.code, 'INVALID_TRANSITION');
+
+  // Start -> Act 1 No -> exact popup + neutral subject email
+  h.call('rsvp.startOrResume', {}, g.token);
+  const no1a = h.call('rsvp.answerNo', { act: 1 }, g.token);
+  assert.equal(no1a.ok, true);
+  assert.equal(no1a.data.popup.message, 'Ano? Enna poyi OOmbikko!!');
+  assert.equal(
+    no1a.data.popup.translations.en,
+    'In an authentic English: Oh, is it? Then go suck it!'
+  );
+  assert.equal(
+    no1a.data.popup.translations.hi,
+    'In an authentic Hindi: अच्छा? तो जा के चूस!'
+  );
+  assert.equal(no1a.data.state.rsvp.status, 'declined');
+  assert.equal(no1a.data.emailStatus, 'sent');
+  assert.equal(h.sentEmails.length, 1);
+  assert.equal(h.sentEmails[0].subject, 'You said no?!');
+  assert.match(h.sentEmails[0].body, /Da enna poyi oomb partykk varatha ninne urumb kadikatt/);
+  assert.ok(h.sentEmails[0].htmlBody && h.sentEmails[0].htmlBody.includes('Da enna poyi oomb partykk varatha ninne urumb kadikatt'));
+
+  // Retry Act 1 -> stays at Act 1, then hit No again -> NO duplicate email!
+  const retry1 = h.call('rsvp.retryAct', { act: 1 }, g.token);
+  assert.equal(retry1.ok, true);
+  assert.equal(retry1.data.rsvp.currentAct, 1);
+  const no1b = h.call('rsvp.answerNo', { act: 1 }, g.token);
+  assert.equal(no1b.ok, true);
+  assert.equal(no1b.data.emailAlreadySentForAct, true);
+  assert.equal(h.sentEmails.length, 1);
+
+  // Apologize & advance Act 1 -> Act 2 -> hit No -> apology keeps guest on Act 2 (NOT Act 1!)
+  h.call('rsvp.retryAct', { act: 1 }, g.token);
+  const yes1 = h.call('rsvp.answerYes', { act: 1 }, g.token);
+  assert.equal(yes1.data.rsvp.currentAct, 2);
+
+  const no2 = h.call('rsvp.answerNo', { act: 2 }, g.token);
+  assert.equal(no2.ok, true);
+  assert.equal(h.sentEmails.length, 2); // Act 2 gets its own single email
+  const retry2 = h.call('rsvp.retryAct', { act: 2 }, g.token);
+  assert.equal(retry2.data.rsvp.currentAct, 2); // must stay on Act 2!
+
+  // Advance Act 2 -> Act 3 -> Finale invite email
+  h.call('rsvp.answerYes', { act: 2 }, g.token);
+  const yes3 = h.call('rsvp.answerYes', { act: 3 }, g.token);
+  assert.equal(yes3.data.rsvp.status, 'confirmed');
+  assert.equal(yes3.data.rsvp.currentAct, 'finale');
+  assert.equal(h.sentEmails.length, 3); // invite email
+  assert.equal(h.sentEmails[2].subject, 'You’re invited, arjuna! 🎉');
+  assert.match(h.sentEmails[2].body, /31 December, Sree Eshwara Nilayam/);
+  assert.equal(/6:00 PM/i.test(h.sentEmails[2].body), false);
+  assert.equal(/6:00 PM/i.test(h.sentEmails[2].htmlBody), false);
+  assert.ok(h.sentEmails[2].htmlBody && h.sentEmails[2].htmlBody.includes('Play the game'));
+
+  // Idempotent double-tap on Act 3 Yes does NOT duplicate confirmed email
+  const yes3dup = h.call('rsvp.answerYes', { act: 3 }, g.token);
+  assert.equal(yes3dup.ok, true);
+  assert.equal(h.sentEmails.length, 3);
+
+  // Change RSVP -> restarts cycle while STILL preventing duplicate No email for Act 1!
+  const changed = h.call('rsvp.changeAnswer', {}, g.token);
+  assert.equal(changed.data.rsvp.status, 'in_progress');
+  assert.equal(changed.data.rsvp.currentAct, 1);
+  const no1AfterChange = h.call('rsvp.answerNo', { act: 1 }, g.token);
+  assert.equal(no1AfterChange.data.emailAlreadySentForAct, true);
+  assert.equal(h.sentEmails.length, 3);
+});
+
+/* ==================== Admin RBAC, Projector Safety & Email Queue ==================== */
+
+test('admin RBAC blocks guest tokens and projector endpoint leaks zero emails or phones', () => {
+  const h = createNyHarness();
+  const g = registerCompleteGuest(h, {
+    username: 'guest_secret',
+    phone: '9777777777',
+    email: 'secret.contact@example.com',
+    pin: '2468',
+  });
+  h.call('rsvp.startOrResume', {}, g.token);
+  h.call('rsvp.answerYes', { act: 1 }, g.token);
+  h.call('rsvp.answerYes', { act: 2 }, g.token);
+  h.call('rsvp.answerYes', { act: 3 }, g.token);
+
+  // Guest token MUST fail on every admin endpoint
+  assert.equal(h.call('admin.getGuests', {}, g.token).ok, false);
+  assert.equal(h.call('admin.getProjectorStats', {}, g.token).ok, false);
+  assert.equal(h.call('admin.createCampaign', { template: 'reminder', audience: 'all', subject: 'hi', bodyText: 'yo' }, g.token).ok, false);
+
+  // Wrong admin password fails
+  assert.equal(h.call('admin.login', { username: ADMIN_USER, password: 'wrong' }).ok, false);
+
+  // Proper admin login works
+  const adminLogin = h.call('admin.login', { username: ADMIN_USER, password: ADMIN_PASS });
+  assert.equal(adminLogin.ok, true);
+  const adminToken = adminLogin.data.token;
+
+  // Admin token cannot be abused as guest token
+  assert.equal(h.call('user.getState', {}, adminToken).ok, false);
+
+  // Projector stats MUST NOT contain phone or email anywhere in JSON!
+  const proj = h.call('admin.getProjectorStats', {}, adminToken);
+  assert.equal(proj.ok, true);
+  assert.equal(proj.data.confirmed, 1);
+  const serialized = JSON.stringify(proj.data);
+  assert.equal(serialized.includes('secret.contact@example.com'), false);
+  assert.equal(serialized.includes('9777777777'), false);
+  assert.equal(serialized.includes('guest_secret'), true);
+
+  // Guest list DOES include contact details for admin
+  const list = h.call('admin.getGuests', { query: 'guest_secret' }, adminToken);
+  assert.equal(list.data.guests.length, 1);
+  assert.equal(list.data.guests[0].email, 'secret.contact@example.com');
+});
+
+test('email scheduler respects IST timestamps, retries failures, and prevents duplicates', () => {
+  const h = createNyHarness();
+  registerCompleteGuest(h, { username: 'u_a', phone: '9111111111', email: 'a@example.com', pin: '1234' });
+  registerCompleteGuest(h, { username: 'u_b', phone: '9222222222', email: 'b@example.com', pin: '1234' });
+  h.sentEmails.length = 0;
+
+  const adminToken = h.call('admin.login', { username: ADMIN_USER, password: ADMIN_PASS }).data.token;
+
+  // Schedule far in the future (IST) -> must NOT send yet
+  const future = h.call(
+    'admin.createCampaign',
+    {
+      template: 'reminder',
+      audience: 'all',
+      subject: 'NYE Reminder',
+      bodyText: 'Hey {{username}}!',
+      sendNow: false,
+      scheduledForIst: '2099-12-31T18:00:00+05:30',
+    },
+    adminToken
+  );
+  assert.equal(future.ok, true);
+  assert.equal(future.data.queuedCount, 2);
+  h.sandbox.processEmailQueue();
+  assert.equal(h.sentEmails.length, 0);
+
+  // Simulate transient mail failure on first immediate campaign send
+  let failOnce = true;
+  h.setMailHook((payload) => {
+    if (payload.to === 'a@example.com' && failOnce) {
+      failOnce = false;
+      throw new Error('Temporary SMTP failure');
+    }
+  });
+
+  const nowCmp = h.call(
+    'admin.createCampaign',
+    {
+      template: 'custom',
+      audience: 'all',
+      subject: 'Party Update',
+      bodyText: 'Doors open at 8 PM IST',
+      sendNow: true,
+    },
+    adminToken
+  );
+  assert.equal(nowCmp.ok, true);
+  assert.equal(nowCmp.data.dispatched.sent, 1);
+  assert.equal(nowCmp.data.dispatched.failed, 1);
+
+  const logs = h.call('admin.getEmailLogs', {}, adminToken).data.logs;
+  const failedRow = logs.find((l) => l.status === 'failed');
+  assert.ok(failedRow);
+
+  // Retry failed entry -> succeeds without re-sending already-sent recipient!
+  const retryRes = h.call('admin.retryEmail', { emailId: failedRow.id }, adminToken);
+  assert.equal(retryRes.ok, true);
+  assert.equal(retryRes.data.result.sent, 1);
+  assert.equal(h.sentEmails.filter((e) => e.subject === 'Party Update').length, 2);
+});
+
+/* ==================== New Regression Tests (Bugs 1, 2, 3, 6) ==================== */
+
+test('failed "No" email is NOT permanently locked out and retries cleanly on next "No"', () => {
+  const h = createNyHarness();
+  const g = registerCompleteGuest(h, {
+    username: 'retry_no_user',
+    phone: '9666666666',
+    email: 'retryno@example.com',
+    pin: '2027',
+  });
+  h.sentEmails.length = 0;
+
+  h.call('rsvp.startOrResume', {}, g.token);
+
+  // First No email fails transiently
+  let shouldFail = true;
+  h.setMailHook(() => {
+    if (shouldFail) {
+      shouldFail = false;
+      throw new Error('MailApp transient outage');
+    }
+  });
+  const firstNo = h.call('rsvp.answerNo', { act: 1 }, g.token);
+  assert.equal(firstNo.ok, true);
+  assert.equal(firstNo.data.emailStatus, 'failed');
+  assert.equal(h.sentEmails.length, 0);
+
+  // User retries Step 1 and hits No again -> MUST retry & deliver!
+  h.call('rsvp.retryAct', { act: 1 }, g.token);
+  const secondNo = h.call('rsvp.answerNo', { act: 1 }, g.token);
+  assert.equal(secondNo.ok, true);
+  assert.equal(secondNo.data.emailStatus, 'sent');
+  assert.equal(h.sentEmails.length, 1);
+  assert.equal(h.sentEmails[0].subject, 'You said no?!');
+  assert.match(h.sentEmails[0].body, /Da enna poyi oomb partykk varatha ninne urumb kadikatt/);
+
+  // Third No on same step -> NOW deduped properly!
+  h.call('rsvp.retryAct', { act: 1 }, g.token);
+  const thirdNo = h.call('rsvp.answerNo', { act: 1 }, g.token);
+  assert.equal(thirdNo.data.emailStatus, 'already_sent');
+  assert.equal(h.sentEmails.length, 1);
+});
+
+test('existing user without emailVerified keeps data and verifies once at next PIN login', () => {
+  const h = createNyHarness();
+  const g = registerCompleteGuest(h, {
+    username: 'legacy_guest',
+    phone: '9555555555',
+    email: 'legacy@example.com',
+    pin: '4321',
+  });
+  h.call('rsvp.startOrResume', {}, g.token);
+  h.call('rsvp.answerYes', { act: 1 }, g.token);
+
+  // Simulate pre-OTP existing user record (emailVerified missing)
+  const db = h.getDb();
+  delete db.users[0].emailVerified;
+  h.setDb(db);
+  h.sentEmails.length = 0;
+
+  const login1 = h.call('auth.login', { identifier: 'legacy@example.com', pin: '4321' });
+  assert.equal(login1.ok, true);
+  assert.equal(login1.data.requiresEmailVerification, true);
+  assert.equal(login1.data.state.rsvp.currentAct, 2); // progress preserved!
+  const otpMatch = /\b(\d{6})\b/.exec(h.sentEmails[0].body);
+  assert.ok(otpMatch);
+
+  const verified = h.call('auth.verifyEmailOtp', { otp: otpMatch[1] }, login1.data.token);
+  assert.equal(verified.ok, true);
+  assert.equal(verified.data.state.me.emailVerified, true);
+  assert.equal(verified.data.state.me.registrationStatus, 'complete'); // photo preserved!
+  assert.equal(verified.data.state.rsvp.currentAct, 2);
+
+  // Subsequent login stays purely PIN-based!
+  const login2 = h.call('auth.login', { identifier: '9555555555', pin: '4321' });
+  assert.equal(login2.ok, true);
+  assert.equal(login2.data.requiresEmailVerification, false);
+});
+
+test('meta.time returns server clock and Jan 1 2027 00:00 IST target; admin.testNoEmail works', () => {
+  const h = createNyHarness();
+  const timeRes = h.call('meta.time');
+  assert.equal(timeRes.ok, true);
+  assert.equal(timeRes.data.countdownTargetIso, '2027-01-01T00:00:00+05:30');
+  assert.ok(!isNaN(Date.parse(timeRes.data.serverNowIso)));
+
+  const adminToken = h.call('admin.login', { username: ADMIN_USER, password: ADMIN_PASS }).data.token;
+  for (const act of [1, 2, 3]) {
+    const t = h.call('admin.testNoEmail', { toEmail: 'qa@example.com', act }, adminToken);
+    assert.equal(t.ok, true);
+    assert.equal(t.data.status, 'sent');
+  }
+  assert.equal(h.sentEmails.length, 3);
+});
+
+test('admin.checkStorage reports Drive folder contents and matches user photo fileIds', () => {
+  const h = createNyHarness();
+  registerCompleteGuest(h, {
+    username: 'pic_user',
+    phone: '9444444444',
+    email: 'pic@example.com',
+    pin: '2027',
+  });
+  const adminToken = h.call('admin.login', { username: ADMIN_USER, password: ADMIN_PASS }).data.token;
+  const diag = h.call('admin.checkStorage', {}, adminToken);
+  assert.equal(diag.ok, true);
+  assert.equal(diag.data.folder.folderName, 'newyear_photos');
+  assert.equal(diag.data.folder.fileCount, 2); // main + thumb
+  assert.equal(diag.data.users[0].main.exists, true);
+  assert.equal(diag.data.users[0].main.trashed, false);
+});
+
+/* ==================== Part 2: Road to the Party Game Tests ==================== */
+
+test('game enforces confirmed-only access, practice run, 3-try limit, idempotent retry, anti-cheat, tie-break & allergy privacy', () => {
+  const h = createNyHarness();
+  const p1 = registerCompleteGuest(h, {
+    username: 'racer_one',
+    phone: '9333333331',
+    email: 'r1@example.com',
+    pin: '2027',
+  });
+  const p2 = registerCompleteGuest(h, {
+    username: 'racer_two',
+    phone: '9333333332',
+    email: 'r2@example.com',
+    pin: '2027',
+  });
+
+  // Unconfirmed guest CANNOT start a run
+  const locked = h.call('game.startRun', { ride: 'cab', bottle: 'water', isPractice: false }, p1.token);
+  assert.equal(locked.ok, false);
+  assert.equal(locked.error.code, 'GAME_LOCKED');
+
+  // Confirm both guests
+  for (const g of [p1, p2]) {
+    h.call('rsvp.startOrResume', {}, g.token);
+    h.call('rsvp.answerYes', { act: 1 }, g.token);
+    h.call('rsvp.answerYes', { act: 2 }, g.token);
+    h.call('rsvp.answerYes', { act: 3 }, g.token);
+  }
+  h.sentEmails.length = 0;
+
+  // Save food + private allergy (never leaked publicly!)
+  const pref1 = h.call(
+    'game.savePreferences',
+    { food: 'veg', allergies: { none: false, presets: ['Peanuts'], otherText: 'Severe shellfish allergy' } },
+    p1.token
+  );
+  assert.equal(pref1.ok, true);
+  h.call('game.savePreferences', { food: 'non_veg', allergies: { none: true } }, p2.token);
+
+  // Practice run does NOT burn a try
+  const pracStart = h.call('game.startRun', { ride: 'bike', bottle: 'water', isPractice: true }, p1.token);
+  assert.equal(pracStart.ok, true);
+  const pracFin = h.call('game.finishRun', { runId: pracStart.data.run.runId, distance: 120, bottles: 5 }, p1.token);
+  assert.equal(pracFin.ok, true);
+  assert.equal(pracFin.data.player.triesUsed, 0);
+  assert.equal(pracFin.data.player.practiceCompleted, true);
+
+  // Crash/abandon before finish does NOT burn a try!
+  const crashStart = h.call('game.startRun', { ride: 'auto', bottle: 'alcohol', isPractice: false }, p1.token);
+  assert.equal(crashStart.ok, true);
+  assert.equal(crashStart.data.triesUsed, 0);
+
+  // Fabricated impossible score is REJECTED
+  const cheat = h.call('game.finishRun', { runId: crashStart.data.run.runId, distance: 99999, bottles: 10 }, p1.token);
+  assert.equal(cheat.ok, false);
+  assert.equal(cheat.error.code, 'SCORE_REJECTED');
+
+  // 3 legitimate tries for racer_one (best = 100 + 5 = 105)
+  const scores1 = [
+    { d: 80, b: 2 },
+    { d: 100, b: 5 }, // best = 105
+    { d: 50, b: 1 },
+  ];
+  let lastRunId = '';
+  for (const s of scores1) {
+    const st = h.call('game.startRun', { ride: 'bike', bottle: 'water', isPractice: false }, p1.token);
+    assert.equal(st.ok, true);
+    const fin = h.call('game.finishRun', { runId: st.data.run.runId, distance: s.d, bottles: s.b }, p1.token);
+    assert.equal(fin.ok, true);
+    lastRunId = st.data.run.runId;
+  }
+
+  // Idempotent duplicate finish on run #3 does NOT burn extra try or double-email!
+  const dupFin = h.call('game.finishRun', { runId: lastRunId, distance: 50, bottles: 1 }, p1.token);
+  assert.equal(dupFin.ok, true);
+  assert.equal(dupFin.data.duplicate, true);
+  assert.equal(dupFin.data.player.triesUsed, 3);
+  assert.equal(dupFin.data.player.playerType, 'Hydration Hero'); // bike:water:veg
+
+  // Final invite email sent ONCE with 31 Dec, 6:00 PM onwards, Sree Eshwara Nilayam & Maps link
+  const invites = h.sentEmails.filter((e) => e.to === 'r1@example.com' && /officially invited/i.test(e.subject));
+  assert.equal(invites.length, 1);
+  assert.match(invites[0].body, /6:00 PM onwards/);
+  assert.match(invites[0].body, /https:\/\/maps\.app\.goo\.gl\/5Vk1uhMbb3ji4iBC8/);
+
+  // 4th try blocked strictly!
+  const fourth = h.call('game.startRun', { ride: 'cab', bottle: 'alcohol', isPractice: false }, p1.token);
+  assert.equal(fourth.ok, false);
+  assert.equal(fourth.error.code, 'NO_TRIES_LEFT');
+
+  // racer_two ties at 105 LATER -> racer_one MUST rank #1!
+  const st2 = h.call('game.startRun', { ride: 'cab', bottle: 'alcohol', isPractice: false }, p2.token);
+  h.call('game.finishRun', { runId: st2.data.run.runId, distance: 100, bottles: 5 }, p2.token);
+
+  const pubLb = h.call('game.getLeaderboard', {}, p1.token);
+  assert.equal(pubLb.ok, true);
+  assert.equal(pubLb.data.leaderboard[0].username, 'racer_one');
+  assert.equal(pubLb.data.leaderboard[0].rank, 1);
+  assert.equal(pubLb.data.leaderboard[1].username, 'racer_two');
+  assert.equal(pubLb.data.leaderboard[1].rank, 2);
+
+  // Public leaderboard & Projector leak ZERO emails, phones, OR allergies!
+  const pubJson = JSON.stringify(pubLb.data);
+  assert.equal(pubJson.includes('Peanuts'), false);
+  assert.equal(pubJson.includes('shellfish'), false);
+  assert.equal(pubJson.includes('r1@example.com'), false);
+  assert.equal(pubJson.includes('9333333331'), false);
+
+  const adminToken = h.call('admin.login', { username: ADMIN_USER, password: ADMIN_PASS }).data.token;
+  const projLb = h.call('admin.getProjectorLeaderboard', {}, adminToken);
+  const projJson = JSON.stringify(projLb.data);
+  assert.equal(projJson.includes('Peanuts'), false);
+  assert.equal(projJson.includes('shellfish'), false);
+  assert.equal(projJson.includes('r1@example.com'), false);
+
+  // Admin overview DOES see private allergy list + export works
+  const overview = h.call('admin.getGameOverview', {}, adminToken);
+  assert.equal(overview.data.analytics.foods.veg, 1);
+  assert.equal(overview.data.analytics.foods.non_veg, 1);
+  assert.ok(JSON.stringify(overview.data.analytics.allergyList).includes('Severe shellfish allergy'));
+
+  const csv = h.call('admin.exportAllergies', { format: 'csv' }, adminToken);
+  assert.equal(csv.ok, true);
+  assert.match(csv.data.content, /Peanuts/);
+
+  // Freeze leaderboard, create announcement with email, and reset guest tries
+  const freeze = h.call('admin.updateGameConfig', { leaderboardFrozen: true, isOpen: false }, adminToken);
+  assert.equal(freeze.data.leaderboardFrozen, true);
+
+  const ann = h.call(
+    'admin.createAnnouncement',
+    { title: 'Parking Note', body: 'Park near the main gate!', sendEmail: true, audience: 'confirmed' },
+    adminToken
+  );
+  assert.equal(ann.ok, true);
+  assert.equal(ann.data.emailedCount, 2);
+
+  const reset = h.call('admin.resetGuestTries', { userId: p1.state.me.id, reason: 'Glitch' }, adminToken);
+  assert.equal(reset.ok, true);
+});
+
+test('20 parallel users: zero lost updates, accurate leaderboard & cache invalidation', () => {
+  const h = createNyHarness({ emailQuota: 500 });
+  const users = [];
+
+  for (let i = 1; i <= 20; i++) {
+    const padded = String(i).padStart(2, '0');
+    const u = registerCompleteGuest(h, {
+      username: `guest_${padded}`,
+      phone: `98000000${padded}`,
+      email: `guest${padded}@example.com`,
+      pin: '2027',
+    });
+    h.call('rsvp.startOrResume', {}, u.token);
+    h.call('rsvp.answerYes', { act: 1 }, u.token);
+    h.call('rsvp.answerYes', { act: 2 }, u.token);
+    h.call('rsvp.answerYes', { act: 3 }, u.token);
+    h.call('game.savePreferences', { food: i % 2 === 0 ? 'veg' : 'non_veg', allergies: { none: true } }, u.token);
+    const st = h.call('game.startRun', { ride: i % 3 === 0 ? 'auto' : i % 2 === 0 ? 'bike' : 'cab', bottle: i % 2 === 0 ? 'water' : 'alcohol', isPractice: false }, u.token);
+    const fin = h.call('game.finishRun', { runId: st.data.run.runId, distance: i * 10, bottles: i % 5 }, u.token);
+    assert.equal(fin.ok, true);
+    users.push({ ...u, expectedScore: i * 10 + (i % 5) });
+  }
+
+  assert.equal(h.getDb().users.length, 20);
+  const lb = h.call('game.getLeaderboard', {}, users[0].token);
+  assert.equal(lb.ok, true);
+  assert.equal(lb.data.leaderboard.length, 20);
+  assert.equal(lb.data.leaderboard[0].username, 'guest_20');
+  assert.equal(lb.data.leaderboard[0].score, 200);
+  assert.equal(lb.data.leaderboard[19].username, 'guest_01');
+
+  // Calling meta.time repeatedly serves cached config cleanly
+  const t1 = h.call('meta.time');
+  const t2 = h.call('meta.time');
+  assert.equal(t1.data.countdownTargetIso, t2.data.countdownTargetIso);
+  assert.ok(h.cacheStore.has('ny_meta_cfg_v1'));
+  assert.ok(h.cacheStore.has('ny_lb_cache_v1'));
+});
