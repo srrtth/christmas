@@ -526,11 +526,15 @@ var Mailer = (function () {
 
   function getProvider() {
     var p = Db.getOptionalProperty('EMAIL_PROVIDER', 'mailapp').toLowerCase();
-    return p === 'resend' ? 'resend' : 'mailapp';
+    if (p === 'resend') return 'resend';
+    if (p === 'brevo') return 'brevo';
+    return 'mailapp';
   }
 
   function getRemainingQuota() {
-    if (getProvider() === 'resend') return 9999;
+    var provider = getProvider();
+    if (provider === 'resend') return 9999;
+    if (provider === 'brevo') return 300;
     try {
       return MailApp.getRemainingDailyQuota();
     } catch (e) {
@@ -540,6 +544,48 @@ var Mailer = (function () {
 
   function sendViaProvider(appCfg, message) {
     var provider = getProvider();
+    if (provider === 'brevo') {
+      var brevoKey = Db.getRequiredProperty('BREVO_API_KEY');
+      var brevoSender = Db.getRequiredProperty('SENDER_EMAIL');
+      var brevoPayload = {
+        sender: {
+          name: appCfg.senderName || 'New Year 2027',
+          email: brevoSender,
+        },
+        to: [{ email: message.toEmail }],
+        subject: message.subject,
+        textContent: message.bodyText,
+        htmlContent: message.bodyHtml,
+      };
+      if (appCfg.replyToEmail) {
+        brevoPayload.replyTo = { email: appCfg.replyToEmail };
+      }
+      var brevoRes = UrlFetchApp.fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'post',
+        contentType: 'application/json',
+        headers: {
+          'api-key': brevoKey,
+          accept: 'application/json',
+        },
+        payload: JSON.stringify(brevoPayload),
+        muteHttpExceptions: true,
+      });
+      var brevoCode = brevoRes.getResponseCode();
+      if (brevoCode === 429) {
+        var bqErr = new Error('Brevo rate/quota limit reached (HTTP 429).');
+        bqErr.code = 'EMAIL_QUOTA_EXCEEDED';
+        throw bqErr;
+      }
+      if (brevoCode < 200 || brevoCode >= 300) {
+        var bErr = new Error(
+          'Brevo HTTP ' + brevoCode + ': ' + brevoRes.getContentText().slice(0, 180)
+        );
+        bErr.code = 'MAIL_SEND_FAILED';
+        throw bErr;
+      }
+      return;
+    }
+
     if (provider === 'resend') {
       var apiKey = Db.getRequiredProperty('RESEND_API_KEY');
       var fromEmail = Db.getRequiredProperty('SENDER_EMAIL');

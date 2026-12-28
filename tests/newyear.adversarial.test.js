@@ -73,6 +73,7 @@ function createNyHarness(options = {}) {
   let lockHeld = false;
   let remainingQuota = options.emailQuota !== undefined ? options.emailQuota : 100;
   let mailSendHook = options.mailSendHook || null;
+  const fetchHook = options.fetchHook || null;
 
   const mockDbFile = {
     getBlob: () => ({ getDataAsString: () => fileContent }),
@@ -203,7 +204,8 @@ function createNyHarness(options = {}) {
       },
     },
     UrlFetchApp: {
-      fetch: () => {
+      fetch: (url, params) => {
+        if (fetchHook) return fetchHook(url, params);
         throw new Error('Unexpected UrlFetchApp call in MailApp mode');
       },
     },
@@ -1311,4 +1313,46 @@ test('19. Batch leaderboard photos returns cached thumbnails for multiple users 
   assert.equal(resp2.ok, true);
   assert.equal(resp2.data.photos[u1.state.me.id], resp1.data.photos[u1.state.me.id]);
 });
+
+test('20. Brevo provider adapter sends v3 SMTP API payload and handles HTTP 429 quota deferral', () => {
+  const calls = [];
+  let force429 = false;
+  const h = createNyHarness({
+    properties: {
+      EMAIL_PROVIDER: 'brevo',
+      BREVO_API_KEY: 'xkeysib-test-key',
+      SENDER_EMAIL: 'host@gmail.com',
+      REPLY_TO_EMAIL: 'reply@gmail.com',
+    },
+    fetchHook: (url, params) => {
+      calls.push({ url, params });
+      return {
+        getResponseCode: () => (force429 ? 429 : 201),
+        getContentText: () => (force429 ? '{"message":"too many requests"}' : '{"messageId":"m1"}'),
+      };
+    },
+  });
+
+  const adminToken = h.call('admin.login', { username: ADMIN_USER, password: ADMIN_PASS }).data.token;
+  const testRes = h.call('admin.testNoEmail', { toEmail: 'guest@example.com', act: 1 }, adminToken);
+  assert.equal(testRes.ok, true);
+  assert.equal(testRes.data.provider, 'brevo');
+  assert.equal(testRes.data.remainingQuota, 300);
+  assert.equal(testRes.data.status, 'sent');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://api.brevo.com/v3/smtp/email');
+  assert.equal(calls[0].params.headers['api-key'], 'xkeysib-test-key');
+  const body = JSON.parse(calls[0].params.payload);
+  assert.equal(body.sender.email, 'host@gmail.com');
+  assert.equal(body.replyTo.email, 'reply@gmail.com');
+  assert.equal(body.to[0].email, 'guest@example.com');
+  assert.ok(body.htmlContent && body.textContent);
+
+  // HTTP 429 defers cleanly as pending/quotaExceeded rather than losing email
+  force429 = true;
+  const throttled = h.call('admin.testNoEmail', { toEmail: 'guest2@example.com', act: 2 }, adminToken);
+  assert.equal(throttled.ok, true);
+  assert.equal(throttled.data.status, 'pending');
+});
+
 
