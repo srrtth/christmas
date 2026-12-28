@@ -867,3 +867,54 @@ function sendTestBrandedEmails(recipientEmail) {
   console.log(JSON.stringify({ to: to, remainingQuota: Mailer.getRemainingQuota(), results: results }, null, 2));
   return results;
 }
+
+/**
+ * Manual owner-only helper (run from Apps Script editor, NOT exposed via doPost).
+ * Sends ALL 11 branded email templates to `legrand2252@gmail.com` via the active provider
+ * (`brevo` / `resend` / `mailapp`) and logs each status + exact error if any.
+ */
+function sendAllTestEmails(recipientEmail) {
+  var to = recipientEmail || 'legrand2252@gmail.com';
+  var appCfg = Db.getAppConfig(Db.read());
+  var samples = [
+    { template: 'email_verify', params: { username: 'Legrand', otp: '482915' } },
+    { template: 'welcome', params: { username: 'Legrand' } },
+    { template: 'pin_reset', params: { username: 'Legrand', otp: '739104' } },
+    { template: 'no_response', params: { username: 'Legrand', act: 1 } },
+    { template: 'rsvp_confirmed', params: { username: 'Legrand' } },
+    { template: 'game_invite', params: { username: 'Legrand', playerType: 'Hydration Hero', bestScore: 260 } },
+    { template: 'drinks_check_invite', params: { username: 'Legrand' } },
+    { template: 'drinks_reminder', params: { username: 'Legrand' } },
+    { template: 'announcement', params: { username: 'Legrand', subject: '[TEST] Party update', bodyText: 'Doors open at 6 PM sharp — bring your best energy!' } },
+    { template: 'reminder', params: { username: 'Legrand', subject: '[TEST] Reminder: New Year 2027', bodyText: 'Don’t forget to finish your game and drinks check.' } },
+    { template: 'custom', params: { username: 'Legrand', subject: '[TEST] Custom message', bodyText: 'This is a custom test message via ' + Mailer.getProvider() + '.' } },
+  ];
+  var results = [];
+  for (var i = 0; i < samples.length; i++) {
+    var s = samples[i];
+    var rendered = Mailer.renderTemplate(appCfg, s.template, s.params);
+    try {
+      Mailer.sendDirectEmail(appCfg, {
+        toEmail: to,
+        subject: '[TEST] ' + rendered.subject,
+        bodyText: rendered.bodyText,
+        bodyHtml: rendered.bodyHtml,
+      });
+      results.push({ template: s.template, subject: rendered.subject, status: 'sent' });
+      Db.logInfo('mailer.test_all_sent', { provider: Mailer.getProvider(), template: s.template, to: to });
+    } catch (err) {
+      results.push({ template: s.template, subject: rendered.subject, status: 'failed', error: String(err) });
+      Db.logError('mailer.test_all_failed', { provider: Mailer.getProvider(), template: s.template, to: to, error: String(err) });
+    }
+  }
+  var summary = {
+    provider: Mailer.getProvider(),
+    to: to,
+    remainingQuota: Mailer.getRemainingQuota(),
+    sent: results.filter(function (r) { return r.status === 'sent'; }).length,
+    failed: results.filter(function (r) { return r.status === 'failed'; }).length,
+    results: results,
+  };
+  console.log(JSON.stringify(summary, null, 2));
+  return summary;
+}
