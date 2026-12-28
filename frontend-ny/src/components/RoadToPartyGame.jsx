@@ -45,7 +45,9 @@ export default function RoadToPartyGame({
     if (!ctx) return undefined;
 
     const low = isLowTier();
-    const dpr = Math.min(window.devicePixelRatio || 1, low ? 1.25 : 1.75);
+    const ios = isIOS();
+    // WebKit (iOS Safari) runs Canvas 2D dramatically faster at 1x DPR with zero per-frame gradient allocations
+    const dpr = ios ? 1 : Math.min(window.devicePixelRatio || 1, low ? 1.15 : 1.75);
     const parent = canvas.parentElement;
     const W = Math.min(440, Math.max(280, parent?.clientWidth || window.innerWidth));
     const H = Math.min(720, Math.max(500, (window.innerHeight || 700) - 128));
@@ -235,6 +237,33 @@ export default function RoadToPartyGame({
     skyGrad.addColorStop(0.58, '#082E24');
     skyGrad.addColorStop(1, '#124938');
 
+    const hGlowGrad = ctx.createLinearGradient(0, horizonY - 18, 0, horizonY + 8);
+    hGlowGrad.addColorStop(0, 'rgba(31,122,85,0)');
+    hGlowGrad.addColorStop(0.7, 'rgba(31,122,85,0.45)');
+    hGlowGrad.addColorStop(1, 'rgba(6,40,31,0)');
+
+    const vergeGrad = ctx.createLinearGradient(0, horizonY, 0, H);
+    vergeGrad.addColorStop(0, '#07271E');
+    vergeGrad.addColorStop(1, '#041712');
+
+    const roadGrad = ctx.createLinearGradient(0, horizonY, 0, H);
+    roadGrad.addColorStop(0, '#101B19');
+    roadGrad.addColorStop(0.35, '#192425');
+    roadGrad.addColorStop(1, '#0F171A');
+
+    const fogGrad = ctx.createLinearGradient(0, horizonY, 0, horizonY + 54);
+    fogGrad.addColorStop(0, 'rgba(13,60,46,0.78)');
+    fogGrad.addColorStop(1, 'rgba(13,60,46,0)');
+
+    const cabBodyGrad = ctx.createLinearGradient(-24, -46, 24, 10);
+    cabBodyGrad.addColorStop(0, '#F6D365');
+    cabBodyGrad.addColorStop(0.5, '#EAB308');
+    cabBodyGrad.addColorStop(1, '#B45309');
+
+    const autoBodyGrad = ctx.createLinearGradient(-25, -24, 25, 10);
+    autoBodyGrad.addColorStop(0, '#248A60');
+    autoBodyGrad.addColorStop(1, '#145339');
+
     const mx = W * 0.78;
     const my = horizonY * 0.36;
     const moonHaloGrad = ctx.createRadialGradient(mx, my, 4, mx, my, 44);
@@ -256,14 +285,12 @@ export default function RoadToPartyGame({
       ctx.fillStyle = skyGrad;
       ctx.fillRect(0, 0, W, horizonY + 2);
 
-      // Twinkling stars
+      // Twinkling stars (fillRect is ~4x faster than arc() on iOS WebKit)
       for (let i = 0; i < stars.length; i++) {
         const s = stars[i];
         const a = 0.35 + 0.55 * (0.5 + 0.5 * Math.sin(t * s.sp + s.tw));
         ctx.fillStyle = `rgba(243,240,233,${a.toFixed(2)})`;
-        ctx.beginPath();
-        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.fillRect(s.x, s.y, s.r * 1.4, s.r * 1.4);
       }
 
       // Clean crescent moon (no dark disc eclipse artifact over the halo!)
@@ -327,28 +354,17 @@ export default function RoadToPartyGame({
       drawLayer(farSky, cityOffsetFar, '#051E17', 0.42);
       drawLayer(nearSky, cityOffsetNear, '#031510', 0.72);
 
-      // Subtle horizon glow seam
-      const hGlow = ctx.createLinearGradient(0, horizonY - 18, 0, horizonY + 8);
-      hGlow.addColorStop(0, 'rgba(31,122,85,0)');
-      hGlow.addColorStop(0.7, 'rgba(31,122,85,0.45)');
-      hGlow.addColorStop(1, 'rgba(6,40,31,0)');
-      ctx.fillStyle = hGlow;
+      // Subtle horizon glow seam (cached gradient)
+      ctx.fillStyle = hGlowGrad;
       ctx.fillRect(0, horizonY - 18, W, 26);
     }
 
     function drawRoad() {
-      // Rich night verge grass on both sides
-      const verge = ctx.createLinearGradient(0, horizonY, 0, H);
-      verge.addColorStop(0, '#07271E');
-      verge.addColorStop(1, '#041712');
-      ctx.fillStyle = verge;
+      // Rich night verge grass on both sides (cached gradient)
+      ctx.fillStyle = vergeGrad;
       ctx.fillRect(0, horizonY, W, H - horizonY);
 
-      // Asphalt surface trapezoid
-      const roadGrad = ctx.createLinearGradient(0, horizonY, 0, H);
-      roadGrad.addColorStop(0, '#101B19');
-      roadGrad.addColorStop(0.35, '#192425');
-      roadGrad.addColorStop(1, '#0F171A');
+      // Asphalt surface trapezoid (cached gradient)
       ctx.fillStyle = roadGrad;
       ctx.beginPath();
       ctx.moveTo(centerX - roadTopW * 0.5, horizonY);
@@ -451,13 +467,23 @@ export default function RoadToPartyGame({
               : (i + (side > 0 ? 1 : 0)) % 3 === 1
                 ? 'rgba(46,207,138,0.42)'
                 : 'rgba(243,234,205,0.5)';
-          const halo = ctx.createRadialGradient(bx, by, 1, bx, by, 22 * s);
-          halo.addColorStop(0, bulbColor);
-          halo.addColorStop(1, 'rgba(0,0,0,0)');
-          ctx.fillStyle = halo;
-          ctx.beginPath();
-          ctx.arc(bx, by, 22 * s, 0, Math.PI * 2);
-          ctx.fill();
+          if (ios || low) {
+            // Fast translucent disc avoids allocating 10-14 radial gradients per frame
+            ctx.fillStyle = bulbColor;
+            ctx.globalAlpha = 0.45;
+            ctx.beginPath();
+            ctx.arc(bx, by, 14 * s, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.globalAlpha = 1;
+          } else {
+            const halo = ctx.createRadialGradient(bx, by, 1, bx, by, 22 * s);
+            halo.addColorStop(0, bulbColor);
+            halo.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = halo;
+            ctx.beginPath();
+            ctx.arc(bx, by, 22 * s, 0, Math.PI * 2);
+            ctx.fill();
+          }
 
           ctx.fillStyle = '#FFFDF5';
           ctx.beginPath();
@@ -495,20 +521,14 @@ export default function RoadToPartyGame({
         }
       }
 
-      // Soft horizon distance haze so the highway vanishes smoothly into the night
-      const fog = ctx.createLinearGradient(0, horizonY, 0, horizonY + 54);
-      fog.addColorStop(0, 'rgba(13,60,46,0.78)');
-      fog.addColorStop(1, 'rgba(13,60,46,0)');
-      ctx.fillStyle = fog;
+      // Soft horizon distance haze (cached gradient)
+      ctx.fillStyle = fogGrad;
       ctx.fillRect(0, horizonY, W, 54);
     }
 
     function drawHeadlights(px, py, s) {
       ctx.save();
-      const grad = ctx.createLinearGradient(px, py - 24 * s, px, py - 140 * s);
-      grad.addColorStop(0, 'rgba(243,240,210,0.22)');
-      grad.addColorStop(1, 'rgba(243,240,210,0)');
-      ctx.fillStyle = grad;
+      ctx.fillStyle = 'rgba(243,240,210,0.11)';
       ctx.beginPath();
       ctx.moveTo(px - 18 * s, py - 22 * s);
       ctx.lineTo(px - 58 * s, py - 145 * s);
@@ -543,12 +563,8 @@ export default function RoadToPartyGame({
         ctx.fillStyle = '#0B0F11';
         ctx.fillRect(-26, -6, 9, 17);
         ctx.fillRect(17, -6, 9, 17);
-        // Body chassis
-        const body = ctx.createLinearGradient(-24, -46, 24, 10);
-        body.addColorStop(0, '#F6D365');
-        body.addColorStop(0.5, '#EAB308');
-        body.addColorStop(1, '#B45309');
-        ctx.fillStyle = body;
+        // Body chassis (cached gradient)
+        ctx.fillStyle = cabBodyGrad;
         ctx.beginPath();
         ctx.roundRect(-24, -28, 48, 36, 8);
         ctx.fill();
@@ -638,11 +654,8 @@ export default function RoadToPartyGame({
         ctx.fillStyle = '#0A0D0E';
         ctx.fillRect(-27, -4, 8, 16);
         ctx.fillRect(19, -4, 8, 16);
-        // Lower green steel body
-        const gBody = ctx.createLinearGradient(-25, -24, 25, 10);
-        gBody.addColorStop(0, '#248A60');
-        gBody.addColorStop(1, '#145339');
-        ctx.fillStyle = gBody;
+        // Lower green steel body (cached gradient)
+        ctx.fillStyle = autoBodyGrad;
         ctx.beginPath();
         ctx.roundRect(-25, -24, 50, 32, 7);
         ctx.fill();
@@ -761,14 +774,21 @@ export default function RoadToPartyGame({
         const lx = x - bw * 0.2;
         const rx = x + bw * 0.2;
         const by = y - bh - 9 * s;
-        const gCol = redOn ? 'rgba(239,68,68,0.5)' : 'rgba(59,130,246,0.5)';
-        const glow = ctx.createRadialGradient(redOn ? lx : rx, by, 1, redOn ? lx : rx, by, 26 * s);
-        glow.addColorStop(0, gCol);
-        glow.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(redOn ? lx : rx, by, 26 * s, 0, Math.PI * 2);
-        ctx.fill();
+        const gCol = redOn ? 'rgba(239,68,68,0.36)' : 'rgba(59,130,246,0.36)';
+        if (ios || low) {
+          ctx.fillStyle = gCol;
+          ctx.beginPath();
+          ctx.arc(redOn ? lx : rx, by, 19 * s, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          const glow = ctx.createRadialGradient(redOn ? lx : rx, by, 1, redOn ? lx : rx, by, 26 * s);
+          glow.addColorStop(0, redOn ? 'rgba(239,68,68,0.5)' : 'rgba(59,130,246,0.5)');
+          glow.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(redOn ? lx : rx, by, 26 * s, 0, Math.PI * 2);
+          ctx.fill();
+        }
 
         ctx.fillStyle = redOn ? '#EF4444' : '#7F1D1D';
         ctx.beginPath();
@@ -793,14 +813,21 @@ export default function RoadToPartyGame({
 
         ctx.save();
         ctx.translate(x, y - 20 * s + bob);
-        // Radiant halo
-        const halo = ctx.createRadialGradient(0, 0, 2 * s, 0, 0, 24 * s);
-        halo.addColorStop(0, haloColor);
-        halo.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = halo;
-        ctx.beginPath();
-        ctx.arc(0, 0, 24 * s, 0, Math.PI * 2);
-        ctx.fill();
+        // Radiant halo (flat translucent disc on iOS/low avoids per-frame gradient allocs)
+        if (ios || low) {
+          ctx.fillStyle = haloColor;
+          ctx.beginPath();
+          ctx.arc(0, 0, 18 * s, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          const halo = ctx.createRadialGradient(0, 0, 2 * s, 0, 0, 24 * s);
+          halo.addColorStop(0, haloColor);
+          halo.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = halo;
+          ctx.beginPath();
+          ctx.arc(0, 0, 24 * s, 0, Math.PI * 2);
+          ctx.fill();
+        }
 
         // Bottle silhouette
         ctx.fillStyle = mainColor;
@@ -1151,11 +1178,11 @@ export default function RoadToPartyGame({
         <span className="font-display text-lg tabular-nums text-snow">{hud.score}</span>
       </div>
 
-      {/* Rich 2.5D Canvas */}
+      {/* Rich 2.5D Canvas (promoted GPU layer for smooth iOS Safari compositing) */}
       <canvas
         ref={canvasRef}
         className="overflow-hidden border border-white/25"
-        style={{ borderRadius: '2px' }}
+        style={{ borderRadius: '2px', transform: 'translate3d(0, 0, 0)', willChange: 'transform' }}
       />
 
       {/* Thumb controls backup */}
