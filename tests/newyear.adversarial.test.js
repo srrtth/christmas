@@ -219,7 +219,7 @@ function createNyHarness(options = {}) {
   };
 
   vm.createContext(sandbox);
-  for (const file of ['db.gs', 'auth.gs', 'mailer.gs', 'games.gs', 'main.gs']) {
+  for (const file of ['db.gs', 'auth.gs', 'mailer.gs', 'games.gs', 'drinks.gs', 'main.gs']) {
     const code = fs.readFileSync(path.join(BACKEND_DIR, file), 'utf8');
     vm.runInContext(code, sandbox, { filename: file });
   }
@@ -969,4 +969,201 @@ test('rsvp.answerYes is idempotent for acts 1, 2, 3 after confirmation and No->r
   assert.equal(h.call('rsvp.answerYes', { act: 1 }, g.token).ok, true);
   assert.equal(h.call('rsvp.answerYes', { act: 2 }, g.token).ok, true);
   assert.equal(h.call('rsvp.answerYes', { act: 3 }, g.token).ok, true);
+});
+
+test('drinks check: underage fallback, 1-record upsert, validation, cutoff lock, admin totals, zero leaks & email dedupe', () => {
+  const h = createNyHarness();
+  const u1 = registerCompleteGuest(h, {
+    username: 'byob_guest',
+    phone: '9711111111',
+    email: 'byob@example.com',
+    pin: '2027',
+  });
+  const u2 = registerCompleteGuest(h, {
+    username: 'host_guest',
+    phone: '9722222222',
+    email: 'host@example.com',
+    pin: '2027',
+  });
+  const u3 = registerCompleteGuest(h, {
+    username: 'chill_guest',
+    phone: '9733333333',
+    email: 'chill@example.com',
+    pin: '2027',
+  });
+
+  // Confirm u1 & u2 so invite blast targets them
+  for (const g of [u1, u2]) {
+    h.call('rsvp.startOrResume', {}, g.token);
+    h.call('rsvp.answerYes', { act: 1 }, g.token);
+    h.call('rsvp.answerYes', { act: 2 }, g.token);
+    h.call('rsvp.answerYes', { act: 3 }, g.token);
+  }
+  h.sentEmails.length = 0;
+
+  // Enable optional ageCheck toggle for underage redirect test
+  const adminTokenPre = h.call('admin.login', { username: ADMIN_USER, password: ADMIN_PASS }).data.token;
+  const initCfg = h.call('admin.getDrinksOverview', {}, adminTokenPre).data.config;
+  h.call('admin.updateDrinksConfig', { ...initCfg, toggles: { ...initCfg.toggles, ageCheck: true } }, adminTokenPre);
+
+  // Underage "drinker" gets safely redirected to non-alcoholic (no alcohol fields stored!)
+  const under = h.call(
+    'drinks.save',
+    {
+      isDrinker: true,
+      ageConfirmed: false,
+      byob: false,
+      drinks: [{ type: 'beer', brand: 'Kingfisher', quantity: 2 }],
+      nonAlcoholicChoice: 'Fresh lime soda',
+      plannedDrinks: 5,
+    },
+    u3.token
+  );
+  assert.equal(under.ok, true);
+  assert.equal(under.data.response.isDrinker, false);
+  assert.equal(under.data.response.drinks.length, 0);
+  assert.equal(under.data.response.nonAlcoholicChoice, 'Fresh lime soda');
+
+  // Validation rejects out-of-range plannedDrinks & invalid drink type
+  const badSlider = h.call(
+    'drinks.save',
+    {
+      isDrinker: true,
+      ageConfirmed: true,
+      byob: true,
+      drinks: [{ type: 'beer', brand: 'Corona', quantity: 2 }],
+      plannedDrinks: 99,
+    },
+    u1.token
+  );
+  assert.equal(badSlider.ok, false);
+  assert.equal(badSlider.error.code, 'INVALID_PLANNED_DRINKS');
+
+  const badType = h.call(
+    'drinks.save',
+    {
+      isDrinker: true,
+      ageConfirmed: true,
+      byob: true,
+      drinks: [{ type: 'absinthe_fake', brand: 'X', quantity: 1 }],
+      plannedDrinks: 2,
+    },
+    u1.token
+  );
+  assert.equal(badType.ok, false);
+  assert.equal(badType.error.code, 'INVALID_DRINK_TYPE');
+
+  // Save BYOB record, then EDIT -> strictly 1 record per user (createdAt preserved, no duplicate!)
+  const firstByob = h.call(
+    'drinks.save',
+    {
+      isDrinker: true,
+      ageConfirmed: true,
+      byob: true,
+      drinks: [{ type: 'beer', brand: 'Kingfisher', quantity: 3 }],
+      plannedDrinks: 4,
+    },
+    u1.token
+  );
+  assert.equal(firstByob.ok, true);
+  const createdAt1 = firstByob.data.response.createdAt;
+
+  const editedByob = h.call(
+    'drinks.save',
+    {
+      isDrinker: true,
+      ageConfirmed: true,
+      byob: true,
+      drinks: [
+        { type: 'beer', brand: 'Heineken', quantity: 4 },
+        { type: 'liquor', brand: 'Whisky', quantity: 1 },
+      ],
+      plannedDrinks: 9,
+    },
+    u1.token
+  );
+  assert.equal(editedByob.ok, true);
+  assert.equal(editedByob.data.response.createdAt, createdAt1);
+  assert.equal(Object.keys(h.getDb().drinksResponses).length, 2);
+
+  // Host-supplied guest
+  const hostSave = h.call(
+    'drinks.save',
+    {
+      isDrinker: true,
+      ageConfirmed: true,
+      byob: false,
+      drinks: [{ type: 'liquor', brand: 'Gin', quantity: 1 }],
+      mixer: 'Tonic',
+      plannedDrinks: 6,
+    },
+    u2.token
+  );
+  assert.equal(hostSave.ok, true);
+
+  // Guest token CANNOT hit admin drinks overview
+  assert.equal(h.call('admin.getDrinksOverview', {}, u1.token).ok, false);
+
+  const adminToken = h.call('admin.login', { username: ADMIN_USER, password: ADMIN_PASS }).data.token;
+  const overview = h.call('admin.getDrinksOverview', {}, adminToken);
+  assert.equal(overview.ok, true);
+  assert.equal(overview.data.stats.responded, 3);
+  assert.equal(overview.data.stats.pending, 0);
+  assert.equal(overview.data.stats.drinkers, 2);
+  assert.equal(overview.data.stats.nonDrinkers, 1);
+  assert.equal(overview.data.stats.byob, 1);
+  assert.equal(overview.data.stats.hostSupplied, 1);
+  assert.equal(overview.data.stats.totalPlannedDrinks, 15);
+  assert.equal(overview.data.byobSummary.totalsByType.beer.bottles, 4);
+  assert.equal(overview.data.byobSummary.totalsByType.beer.brands.Heineken, 4);
+  assert.equal(overview.data.byobSummary.totalsByType.liquor.bottles, 1);
+  assert.equal(overview.data.shoppingList.byType.liquor.brands.Gin, 1);
+  assert.equal(overview.data.shoppingList.mixers.Tonic, 1);
+  assert.equal(overview.data.shoppingList.nonAlcoholic['Fresh lime soda'], 1);
+
+  // Export CSV works
+  const csv = h.call('admin.exportDrinks', { format: 'csv' }, adminToken);
+  assert.equal(csv.ok, true);
+  assert.match(csv.data.content, /Heinekenx4/);
+  assert.match(csv.data.content, /Fresh lime soda/);
+
+  // Projector leaks ZERO drink answers!
+  const proj = JSON.stringify(h.call('admin.getProjectorStats', {}, adminToken).data);
+  assert.equal(proj.includes('Heineken'), false);
+  assert.equal(proj.includes('Gin'), false);
+  assert.equal(proj.includes('Fresh lime soda'), false);
+
+  // Past cutoff blocks edits strictly on server
+  const pastCfg = { ...overview.data.config, editCutoffIst: '2020-01-01T00:00:00+05:30' };
+  const updCfg = h.call('admin.updateDrinksConfig', pastCfg, adminToken);
+  assert.equal(updCfg.ok, true);
+  const blocked = h.call(
+    'drinks.save',
+    { isDrinker: false, nonAlcoholicChoice: 'Juice' },
+    u3.token
+  );
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.error.code, 'DRINKS_CUTOFF');
+
+  // One-time invite blast targets only confirmed guests who have NOT responded yet & dedupes
+  const u4 = registerCompleteGuest(h, {
+    username: 'pending_drink',
+    phone: '9744444444',
+    email: 'pending@example.com',
+    pin: '2027',
+  });
+  h.call('rsvp.startOrResume', {}, u4.token);
+  h.call('rsvp.answerYes', { act: 1 }, u4.token);
+  h.call('rsvp.answerYes', { act: 2 }, u4.token);
+  h.call('rsvp.answerYes', { act: 3 }, u4.token);
+  h.sentEmails.length = 0;
+
+  const blast1 = h.call('admin.sendDrinksReminder', { mode: 'invite' }, adminToken);
+  assert.equal(blast1.data.queuedCount, 1);
+  assert.equal(h.sentEmails.length, 1);
+  assert.match(h.sentEmails[0].htmlBody, /#\/drinks/);
+
+  const blast2 = h.call('admin.sendDrinksReminder', { mode: 'invite' }, adminToken);
+  assert.equal(blast2.data.queuedCount, 0);
+  assert.equal(h.sentEmails.length, 1);
 });

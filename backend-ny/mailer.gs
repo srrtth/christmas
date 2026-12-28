@@ -66,6 +66,21 @@ var Mailer = (function () {
         '</table>';
     }
 
+    if (opts.secondaryCtaLabel && opts.secondaryCtaUrl) {
+      ctaHtml +=
+        '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:12px 0 6px;">' +
+        '<tr>' +
+        '<td align="center" bgcolor="#1F7A55" style="border-radius:2px;background-color:#1F7A55;">' +
+        '<a href="' +
+        escapeHtml(opts.secondaryCtaUrl) +
+        '" style="display:inline-block;padding:12px 26px;font-family:Helvetica,Arial,sans-serif;font-size:14px;font-weight:500;letter-spacing:0.3px;color:#FFFFFF;text-decoration:none;border-radius:2px;">' +
+        escapeHtml(opts.secondaryCtaLabel) +
+        '</a>' +
+        '</td>' +
+        '</tr>' +
+        '</table>';
+    }
+
     return (
       '<!doctype html>' +
       '<html lang="en">' +
@@ -260,7 +275,8 @@ var Mailer = (function () {
           'You’re invited! Thanks for making it through all the steps.\n' +
           '31 December, Sree Eshwara Nilayam.\n' +
           'Want the time and more party details? Finish the game and top the leaderboard to win exciting prizes.' +
-          (gamesEnabled && appUrl ? '\n\nPlay the game: ' + appUrl + '/#/games' : '');
+          (gamesEnabled && appUrl ? '\n\nPlay the game: ' + appUrl + '/#/games' : '') +
+          (appUrl ? '\n\nDrinks check 🍻: ' + appUrl + '/#/drinks' : '');
         var iBody =
           '<p style="margin:0 0 16px;font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.65;color:#142822;">' +
           'You’re invited! Thanks for making it through all the steps.' +
@@ -283,8 +299,17 @@ var Mailer = (function () {
             'You’re invited, ' + username + '! 🎉',
             iBody,
             gamesEnabled && appUrl
-              ? { ctaLabel: 'Play the game', ctaUrl: appUrl + '/#/games' }
-              : { ctaLabel: 'Play the game' }
+              ? {
+                  ctaLabel: 'Play the game',
+                  ctaUrl: appUrl + '/#/games',
+                  secondaryCtaLabel: 'Drinks check 🍻',
+                  secondaryCtaUrl: appUrl + '/#/drinks',
+                }
+              : {
+                  ctaLabel: 'Play the game',
+                  secondaryCtaLabel: appUrl ? 'Drinks check 🍻' : '',
+                  secondaryCtaUrl: appUrl ? appUrl + '/#/drinks' : '',
+                }
           ),
         };
       }
@@ -303,7 +328,8 @@ var Mailer = (function () {
           gMap +
           (p.playerType ? '\n\nYour party type: ' + p.playerType : '') +
           (p.bestScore !== undefined ? '\nBest score: ' + p.bestScore : '') +
-          (appUrl ? '\n\nLeaderboard & updates: ' + appUrl : '');
+          (appUrl ? '\n\nLeaderboard & updates: ' + appUrl : '') +
+          (appUrl ? '\n\nDrinks check 🍻: ' + appUrl + '/#/drinks' : '');
         var gBody =
           '<p style="margin:0 0 16px;font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.65;color:#142822;">' +
           'Hey ' + escapeHtml(username) + '! Thanks for playing, you’re officially invited! &#127881;' +
@@ -325,7 +351,64 @@ var Mailer = (function () {
           bodyHtml: renderShell(appCfg, 'You’re officially invited! 🎉', gBody, {
             ctaLabel: 'Open map',
             ctaUrl: gMap,
+            secondaryCtaLabel: appUrl ? 'Drinks check 🍻' : '',
+            secondaryCtaUrl: appUrl ? appUrl + '/#/drinks' : '',
           }),
+        };
+      }
+
+      case 'drinks_check_invite': {
+        var dUrl = appUrl ? appUrl + '/#/drinks' : '';
+        var dSubject = 'Quick Drinks check before New Year’s Eve! 🍻';
+        var dText =
+          'Hey ' +
+          username +
+          '!\n\nHelp us stock the bar properly for 31 December at Sree Eshwara Nilayam.\n' +
+          'Tell us if you’re drinking, going BYOB, or letting the host pour — takes 30 seconds!' +
+          (dUrl ? '\n\nDrinks check: ' + dUrl : '');
+        var dBody =
+          '<p style="margin:0 0 16px;font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.65;color:#142822;">' +
+          'Hey ' + escapeHtml(username) + '! Help us stock the bar properly for 31 December at Sree Eshwara Nilayam.' +
+          '</p>' +
+          '<p style="margin:0 0 10px;font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.65;color:#142822;">' +
+          'Tell us if you’re drinking, going BYOB, or letting the host pour — takes 30 seconds.' +
+          '</p>';
+        return {
+          subject: dSubject,
+          bodyText: dText,
+          bodyHtml: renderShell(
+            appCfg,
+            'Drinks check 🍻',
+            dBody,
+            dUrl ? { ctaLabel: 'Drinks check 🍻', ctaUrl: dUrl } : { ctaLabel: 'Drinks check 🍻' }
+          ),
+        };
+      }
+
+      case 'drinks_reminder': {
+        var drUrl = appUrl ? appUrl + '/#/drinks' : '';
+        var drSubject = 'Friendly nudge: finish your Drinks check 🍻';
+        var drText =
+          'Hey ' +
+          username +
+          '!\n\nWe’re making the final shopping run for New Year’s Eve. Tell us what you drink (or if you’re team mocktail / BYOB) so nobody goes thirsty!' +
+          (drUrl ? '\n\nOpen Drinks check: ' + drUrl : '');
+        var drBody =
+          '<p style="margin:0 0 16px;font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.65;color:#142822;">' +
+          'Hey ' + escapeHtml(username) + '! We’re making the final shopping run for New Year’s Eve.' +
+          '</p>' +
+          '<p style="margin:0 0 10px;font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.65;color:#142822;">' +
+          'Tell us what you drink (or if you’re team mocktail / BYOB) so nobody goes thirsty.' +
+          '</p>';
+        return {
+          subject: drSubject,
+          bodyText: drText,
+          bodyHtml: renderShell(
+            appCfg,
+            'Quick Drinks check 🍻',
+            drBody,
+            drUrl ? { ctaLabel: 'Drinks check 🍻', ctaUrl: drUrl } : { ctaLabel: 'Drinks check 🍻' }
+          ),
         };
       }
 

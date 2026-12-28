@@ -89,6 +89,10 @@ var Db = (function () {
     db.campaigns = Array.isArray(db.campaigns) ? db.campaigns : [];
     db.emailOutbox = Array.isArray(db.emailOutbox) ? db.emailOutbox : [];
     db.stage2Slots = db.stage2Slots && typeof db.stage2Slots === 'object' ? db.stage2Slots : {};
+    db.drinksConfig =
+      db.drinksConfig && typeof db.drinksConfig === 'object' ? db.drinksConfig : null;
+    db.drinksResponses =
+      db.drinksResponses && typeof db.drinksResponses === 'object' ? db.drinksResponses : {};
     return db;
   }
 

@@ -150,6 +150,12 @@ function dispatchAction(action, token, payload) {
     case 'game.getAnnouncements':
       return handleGameGetAnnouncements(token);
 
+    // Drinks Check (role: 'guest')
+    case 'drinks.getState':
+      return handleDrinksGetState(token);
+    case 'drinks.save':
+      return handleDrinksSave(token, payload);
+
     // Admin Auth
     case 'admin.login':
       return handleAdminLogin(payload);
@@ -175,6 +181,14 @@ function dispatchAction(action, token, payload) {
       return handleAdminDeleteAnnouncement(token, payload);
     case 'admin.getProjectorLeaderboard':
       return handleAdminGetProjectorLeaderboard(token);
+    case 'admin.getDrinksOverview':
+      return handleAdminGetDrinksOverview(token);
+    case 'admin.updateDrinksConfig':
+      return handleAdminUpdateDrinksConfig(token, payload);
+    case 'admin.sendDrinksReminder':
+      return handleAdminSendDrinksReminder(token, payload);
+    case 'admin.exportDrinks':
+      return handleAdminExportDrinks(token, payload);
     case 'admin.getGuests':
       return handleAdminGetGuests(token, payload);
     case 'admin.getGuestPhoto':
@@ -364,6 +378,17 @@ function buildGuestState(db, user) {
       confirmedAt: rsvp.confirmedAt,
       updatedAt: rsvp.updatedAt,
       acts: rsvp.acts,
+    },
+    drinks: {
+      enabled:
+        typeof Drinks !== 'undefined' && db.drinksConfig
+          ? db.drinksConfig.enabled !== false
+          : true,
+      hasResponse: Boolean(db.drinksResponses && db.drinksResponses[user.id]),
+      updatedAt:
+        db.drinksResponses && db.drinksResponses[user.id]
+          ? db.drinksResponses[user.id].updatedAt
+          : null,
     },
   };
 }

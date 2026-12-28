@@ -14,6 +14,9 @@ import GameHub from './screens/GameHub';
 import ErrorBoundary from './components/ErrorBoundary';
 import LuxuryLoader from './components/LuxuryLoader';
 
+const DrinksCheck = React.lazy(() => import('./screens/DrinksCheck'));
+const INTENDED_ROUTE_KEY = 'ny_party_intended_route';
+
 export default function App() {
   const [route, setRoute] = useState(() => window.location.hash || '#/');
   const [appState, setAppState] = useState(null);
@@ -72,14 +75,33 @@ export default function App() {
       navigate('#/verify');
     } else if (state.me.registrationStatus !== 'complete') {
       navigate('#/register');
-    } else if (state.rsvp.status === 'confirmed') {
-      navigate('#/welcome');
-    } else if (state.rsvp.status === 'in_progress' || state.rsvp.status === 'declined') {
-      navigate('#/rsvp');
     } else {
-      navigate('#/welcome');
+      let intended = '';
+      try {
+        intended = window.sessionStorage.getItem(INTENDED_ROUTE_KEY) || '';
+        if (intended) window.sessionStorage.removeItem(INTENDED_ROUTE_KEY);
+      } catch {}
+      if (intended === '#/drinks') {
+        navigate('#/drinks');
+      } else if (state.rsvp.status === 'confirmed') {
+        navigate('#/welcome');
+      } else if (state.rsvp.status === 'in_progress' || state.rsvp.status === 'declined') {
+        navigate('#/rsvp');
+      } else {
+        navigate('#/welcome');
+      }
     }
   }
+
+  // Remember `#/drinks` email deep-link if guest hits it while logged out
+  useEffect(() => {
+    const h = window.location.hash || '';
+    if (h === '#/drinks' || h === '#drinks') {
+      try {
+        window.sessionStorage.setItem(INTENDED_ROUTE_KEY, '#/drinks');
+      } catch {}
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -232,6 +254,15 @@ export default function App() {
           onLogout={handleLogout}
           onToast={showToast}
         />
+      ) : route === '#/drinks' || route === '#drinks' ? (
+        <React.Suspense fallback={<LuxuryLoader fullScreen size="lg" label="Loading drinks check" />}>
+          <DrinksCheck
+            state={appState}
+            onExitHome={() => navigate('#/welcome')}
+            onStateUpdate={setAppState}
+            onToast={showToast}
+          />
+        </React.Suspense>
       ) : route === '#/games' || route === '#games' ? (
         <GameHub
           state={appState}

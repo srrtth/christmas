@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiCall, getAdminToken, setAdminToken } from '../api/client';
 import AdminGamePanel from '../components/AdminGamePanel';
+import AdminDrinksPanel from '../components/AdminDrinksPanel';
 
 function formatIst(iso) {
   if (!iso) return '—';
@@ -401,6 +402,7 @@ export default function AdminConsole({ onBack, onOpenProjector, onToast }) {
             { id: 'guests', label: `Guests (${guests.length})` },
             { id: 'emails', label: 'Emails' },
             { id: 'game', label: 'Game & updates' },
+            { id: 'drinks', label: 'Drinks check' },
           ].map((tabItem) => (
             <button
               key={tabItem.id}
@@ -563,6 +565,10 @@ export default function AdminConsole({ onBack, onOpenProjector, onToast }) {
 
         {activeTab === 'game' && (
           <AdminGamePanel onToast={onToast} onAuthError={handleAuthError} />
+        )}
+
+        {activeTab === 'drinks' && (
+          <AdminDrinksPanel onToast={onToast} onAuthError={handleAuthError} />
         )}
 
         {activeTab === 'emails' && (

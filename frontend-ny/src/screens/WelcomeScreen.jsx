@@ -223,7 +223,9 @@ export default function WelcomeScreen({
 
             <p className="mt-3 max-w-md text-[15px] font-light leading-relaxed text-white/85 md:mt-4 md:text-lg">
               {isConfirmed
-                ? copy.confirmedSubtitle
+                ? state.drinks?.hasResponse
+                  ? copy.confirmedDrinksDoneSubtitle
+                  : copy.confirmedSubtitle
                 : hasProgress
                   ? copy.inProgressSubtitle
                   : copy.subtitle}
@@ -235,31 +237,44 @@ export default function WelcomeScreen({
               </div>
             )}
 
-            <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center md:mt-9 md:gap-5">
+            <div className="mt-6 flex flex-col gap-3 md:mt-9">
               {isConfirmed ? (
                 <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      gameAudio.preloadMain();
-                      gameAudio.playIntro();
-                      window.location.hash = '#/games';
-                    }}
-                    className="btn-primary w-full px-8 py-4 sm:w-auto"
-                  >
-                    Play the game &amp; leaderboard
-                  </button>
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        gameAudio.preloadMain();
+                        gameAudio.playIntro();
+                        window.location.hash = '#/games';
+                      }}
+                      className="btn-primary w-full px-8 py-4 sm:w-auto"
+                    >
+                      Play the game &amp; leaderboard
+                    </button>
+                    {state.drinks?.enabled !== false && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          window.location.hash = '#/drinks';
+                        }}
+                        className="btn-secondary w-full px-6 py-4 sm:w-auto"
+                      >
+                        {state.drinks?.hasResponse ? 'Edit my drinks' : 'Drinks check 🍻'}
+                      </button>
+                    )}
+                  </div>
                   <button
                     type="button"
                     disabled={busy}
                     onClick={handleChangeClick}
-                    className="self-start border-b border-white/40 pb-0.5 text-sm font-light text-white/85 hover:border-white hover:text-white disabled:opacity-45 sm:self-center"
+                    className="self-start border-b border-white/40 pb-0.5 text-sm font-light text-white/85 hover:border-white hover:text-white disabled:opacity-45"
                   >
                     {copy.changeRsvpCta}
                   </button>
                 </>
               ) : (
-                <>
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center md:gap-5">
                   <button
                     type="button"
                     disabled={busy}
@@ -271,7 +286,7 @@ export default function WelcomeScreen({
                   <span className="text-xs font-light text-white/65">
                     Takes less than a minute
                   </span>
-                </>
+                </div>
               )}
             </div>
           </div>
