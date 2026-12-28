@@ -129,7 +129,7 @@ var Auth = (function () {
   }
 
   function isValidUsername(username) {
-    return /^[a-z0-9][a-z0-9._-]{2,23}$/.test(username);
+    return /^[a-z0-9][a-z0-9._-]{2,31}$/.test(username);
   }
 
   function isValidPin(pin) {

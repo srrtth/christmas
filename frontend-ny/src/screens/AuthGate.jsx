@@ -6,7 +6,7 @@ import PhotoUploader from '../components/PhotoUploader';
 import FestiveEffects from '../components/FestiveEffects';
 import NewYearCountdown from '../components/NewYearCountdown';
 
-const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{2,23}$/;
+const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{2,31}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 function normalizeDigits(raw) {
@@ -326,7 +326,7 @@ export default function AuthGate({
     const digits = normalizeDigits(phone);
 
     if (!USERNAME_RE.test(cleanUser)) {
-      setFormError('Username: 3–24 chars (lowercase letters, numbers, . _ -).');
+      setFormError('Username: 3–32 chars (lowercase letters, numbers, . _ -).');
       return;
     }
     if (digits.length < 10 || digits.length > 15) {
@@ -617,8 +617,8 @@ export default function AuthGate({
                     type="text"
                     autoComplete="username"
                     required
-                    maxLength={24}
-                    placeholder="e.g., sarath"
+                    maxLength={32}
+                    placeholder="e.g., the_complete_actor_mohanlal"
                     value={username}
                     onChange={(e) => {
                       setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9._-]/g, ''));

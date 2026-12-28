@@ -672,7 +672,7 @@ function handleRegisterStart(payload) {
   if (!Auth.isValidUsername(username)) {
     throw Auth.makeError(
       'INVALID_USERNAME',
-      'Username must be 3–24 characters using lowercase letters, numbers, dots, underscores, or hyphens.'
+      'Username must be 3–32 characters using lowercase letters, numbers, dots, underscores, or hyphens.'
     );
   }
   if (!Auth.isValidEmail(email)) {
