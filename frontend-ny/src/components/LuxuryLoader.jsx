@@ -5,7 +5,7 @@ import React from 'react';
  * Thin rotating dual-arc rings in crimson (#B1182B), emerald (#1F7A55), and alabaster (#F3F0E9).
  * Renders no text — accessible via `role="status"` and `aria-label`.
  */
-export default function LuxuryLoader({ fullScreen = true, size = 'md', label = 'Loading' }) {
+export default function LuxuryLoader({ fullScreen = true, size = 'md', label = 'Loading', caption = '' }) {
   const px = size === 'sm' ? 28 : size === 'lg' ? 60 : 44;
 
   const spinner = (
@@ -85,8 +85,13 @@ export default function LuxuryLoader({ fullScreen = true, size = 'md', label = '
   }
 
   return (
-    <div className="flex min-h-screen w-full items-center justify-center bg-bottle px-4">
+    <div className="flex min-h-screen w-full flex-col items-center justify-center bg-bottle px-6 text-center">
       {spinner}
+      {caption && (
+        <p className="mt-6 max-w-xs font-display text-sm font-normal italic leading-relaxed text-snow/75">
+          {caption}
+        </p>
+      )}
     </div>
   );
 }

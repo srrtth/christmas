@@ -40,6 +40,7 @@ export default function GameHub({ state, onExitHome, onToast }) {
   const [allergyOther, setAllergyOther] = useState('');
   const [activeRun, setActiveRun] = useState(null);
   const [lastRun, setLastRun] = useState(null);
+  const [lastResultMeta, setLastResultMeta] = useState({ isNewHighScore: false, prevRank: null });
   const [busy, setBusy] = useState(false);
   const [startingRun, setStartingRun] = useState(false);
   const [muted, setMuted] = useState(() => gameAudio.isMuted());
@@ -51,15 +52,15 @@ export default function GameHub({ state, onExitHome, onToast }) {
     };
   }, []);
 
-  // Play the trimmed 14s intro during ride/bottle/food selection; stop on results/home
+  // Start the faded 0-18s intro loop immediately on entering the game lobby (even while loading)
+  // and keep it running during setup/food/howto. On results/home only stop BGM so the lose clip finishes.
   useEffect(() => {
-    if (loading || !gameState) return undefined;
-    if (view === 'setup' || view === 'food' || view === 'howto') {
+    const isLobby = loading || !gameState || view === 'setup' || view === 'food' || view === 'howto';
+    if (isLobby && !startingRun) {
       gameAudio.preloadMain();
       gameAudio.playIntro();
-      // Unlock on first user tap if browser blocked autoplay
       const unlock = () => {
-        if (!gameAudio.isMuted() && (view === 'setup' || view === 'food' || view === 'howto')) {
+        if (!gameAudio.isMuted() && !startingRun) {
           gameAudio.playIntro();
         }
       };
@@ -67,10 +68,10 @@ export default function GameHub({ state, onExitHome, onToast }) {
       return () => window.removeEventListener('pointerdown', unlock);
     }
     if (view === 'after_run' || view === 'home') {
-      gameAudio.stop();
+      gameAudio.stopBgm();
     }
     return undefined;
-  }, [loading, gameState, view]);
+  }, [loading, gameState, view, startingRun]);
 
   function handleToggleMute() {
     setMuted(gameAudio.toggleMute());
@@ -150,6 +151,7 @@ export default function GameHub({ state, onExitHome, onToast }) {
   async function startRun(isPractice) {
     // Start full track immediately inside the tap handler (20s -> end, plays through loading screen too!)
     gameAudio.playMain(20);
+    setLastResultMeta({ isNewHighScore: false, prevRank: gameState?.player?.rank || null });
     setBusy(true);
     setStartingRun(true);
     try {
@@ -166,7 +168,7 @@ export default function GameHub({ state, onExitHome, onToast }) {
   }
 
   const handleCrash = useCallback(() => {
-    gameAudio.stop();
+    gameAudio.playLose();
   }, []);
 
   const handleFinishRun = useCallback(
@@ -184,10 +186,16 @@ export default function GameHub({ state, onExitHome, onToast }) {
         writePendingFinish(payload);
       }
 
+      const prevBest = Number(gameState?.player?.bestScore || 0);
+      const prevRank = gameState?.player?.rank || null;
+
       setBusy(true);
       try {
         const res = await apiCall('game.finishRun', payload);
         writePendingFinish(null);
+        const newScore = Number(res?.run?.score || 0);
+        const isHigh = !run.isPractice && newScore > 0 && newScore > prevBest;
+        setLastResultMeta({ isNewHighScore: isHigh, prevRank });
         setLastRun(res.run);
         setActiveRun(null);
         setGameState((prev) => ({
@@ -206,18 +214,29 @@ export default function GameHub({ state, onExitHome, onToast }) {
         setBusy(false);
       }
     },
-    [activeRun, onToast]
+    [activeRun, gameState, onToast]
   );
 
   if (loading || !gameState || startingRun) {
-    return <LuxuryLoader fullScreen size="lg" label={startingRun ? 'Starting game' : 'Loading game'} />;
+    return (
+      <LuxuryLoader
+        fullScreen
+        size="lg"
+        label={startingRun ? 'Starting game' : 'Loading game'}
+        caption="“Turn your volume up — this night sounds better loud.”"
+      />
+    );
   }
 
   const { player, gameConfig, leaderboard, announcements } = gameState;
   const latestAnn = announcements?.[0] || null;
   const olderAnns = announcements?.slice(1) || [];
   const fireworksMode =
-    view === 'playing' ? 'off' : view === 'home' ? 'barrage' : 'subtle';
+    view === 'playing'
+      ? 'off'
+      : view === 'home' || (view === 'after_run' && lastResultMeta.isNewHighScore)
+        ? 'barrage'
+        : 'subtle';
 
   return (
     <div className="relative min-h-screen w-full overflow-x-clip bg-bottle text-white safe-top safe-bottom">
@@ -387,7 +406,11 @@ export default function GameHub({ state, onExitHome, onToast }) {
 
             {leaderboard.length > 0 && (
               <div className="border-t border-white/20 pt-8">
-                <Leaderboard rows={leaderboard} frozen={gameConfig.leaderboardFrozen} />
+                <Leaderboard
+                  rows={leaderboard}
+                  frozen={gameConfig.leaderboardFrozen}
+                  highlightUserId={state.me.id}
+                />
               </div>
             )}
           </div>
@@ -518,7 +541,23 @@ export default function GameHub({ state, onExitHome, onToast }) {
         {/* VIEW: After a run (with climbing leaderboard!) */}
         {view === 'after_run' && (
           <div className="space-y-8">
-            <div className="border-y border-white/25 py-8 text-center">
+            <div
+              className={`border-y py-8 text-center ${
+                lastResultMeta.isNewHighScore ? 'border-crimson bg-bottleDark/70' : 'border-white/25'
+              }`}
+            >
+              {lastResultMeta.isNewHighScore && (
+                <p className="mb-2 text-xs font-medium tracking-wide text-snow">
+                  New high score
+                  {lastResultMeta.prevRank &&
+                  player.rank &&
+                  player.rank < lastResultMeta.prevRank
+                    ? ` · Climbed #${lastResultMeta.prevRank} → #${player.rank}`
+                    : player.rank
+                      ? ` · Now #${player.rank}`
+                      : ''}
+                </p>
+              )}
               <p className="text-xs font-light text-white/75">
                 {lastRun?.isPractice
                   ? 'Practice finished'
@@ -552,6 +591,7 @@ export default function GameHub({ state, onExitHome, onToast }) {
               rows={leaderboard}
               frozen={gameConfig.leaderboardFrozen}
               highlightUserId={state.me.id}
+              celebrateHighScore={lastResultMeta.isNewHighScore}
             />
           </div>
         )}
@@ -569,6 +609,7 @@ export default function GameHub({ state, onExitHome, onToast }) {
               rows={leaderboard}
               frozen={gameConfig.leaderboardFrozen}
               highlightUserId={state.me.id}
+              celebrateHighScore={lastResultMeta.isNewHighScore}
             />
 
             {olderAnns.length > 0 && (

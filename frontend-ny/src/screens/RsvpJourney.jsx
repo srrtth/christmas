@@ -5,6 +5,7 @@ import { PARTY_CONTENT } from '../config/partyContent';
 import { prefersReducedMotion, supportsWebGL } from '../utils/browser';
 import NoResponseModal from '../components/NoResponseModal';
 import FestiveEffects from '../components/FestiveEffects';
+import { gameAudio } from '../utils/gameAudio';
 
 const RsvpScene3D = React.lazy(() => import('../components/RsvpScene3D'));
 
@@ -290,6 +291,8 @@ export default function RsvpJourney({
                   <button
                     type="button"
                     onClick={() => {
+                      gameAudio.preloadMain();
+                      gameAudio.playIntro();
                       window.location.hash = '#/games';
                     }}
                     className="btn-primary w-full"

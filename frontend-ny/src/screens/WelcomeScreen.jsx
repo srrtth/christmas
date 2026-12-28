@@ -9,6 +9,7 @@ import {
 } from '../utils/photoCache';
 import FestiveEffects from '../components/FestiveEffects';
 import NewYearCountdown from '../components/NewYearCountdown';
+import { gameAudio } from '../utils/gameAudio';
 
 function formatDisplayName(username) {
   if (!username) return 'friend';
@@ -240,6 +241,8 @@ export default function WelcomeScreen({
                   <button
                     type="button"
                     onClick={() => {
+                      gameAudio.preloadMain();
+                      gameAudio.playIntro();
                       window.location.hash = '#/games';
                     }}
                     className="btn-primary w-full px-8 py-4 sm:w-auto"
