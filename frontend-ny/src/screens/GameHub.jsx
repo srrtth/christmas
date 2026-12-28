@@ -88,13 +88,16 @@ export default function GameHub({ state, onExitHome, onToast }) {
   }, []);
 
   // Start the faded 0-17s intro loop immediately on entering the game lobby (even while loading)
-  // and keep it running during setup/food/howto. Only preload the 4MB main track once lobby is ready
-  // so it never starves game.getState or the 3D ride preview chunk on slow mobile networks.
+  // and keep it running during setup/food/howto. Delay preloading the 3.8MB main track slightly
+  // so it never starves game.getState, game-intro.mp3, or the 3D ride preview chunk on mobile.
   useEffect(() => {
     const isLobby = loading || !gameState || view === 'setup' || view === 'food' || view === 'howto';
     if (isLobby && !startingRun) {
+      let preloadTimer = null;
       if (!loading && gameState) {
-        gameAudio.preloadMain();
+        preloadTimer = window.setTimeout(() => {
+          gameAudio.preloadMain();
+        }, 1500);
       }
       gameAudio.playIntro();
       const unlock = () => {
@@ -103,7 +106,10 @@ export default function GameHub({ state, onExitHome, onToast }) {
         }
       };
       window.addEventListener('pointerdown', unlock, { once: true });
-      return () => window.removeEventListener('pointerdown', unlock);
+      return () => {
+        if (preloadTimer) window.clearTimeout(preloadTimer);
+        window.removeEventListener('pointerdown', unlock);
+      };
     }
     if (view === 'after_run' || view === 'home') {
       gameAudio.stopBgm();
@@ -230,8 +236,8 @@ export default function GameHub({ state, onExitHome, onToast }) {
       }
     }
 
-    // Start full track immediately inside the tap handler (20s -> end, plays through loading screen too!)
-    gameAudio.playMain(20);
+    // Start trimmed 0:20->end track from byte 0 inside the tap handler (zero seek stall!)
+    gameAudio.playMain(0);
     setLastResultMeta({ isNewHighScore: false, prevRank: gameState?.player?.rank || null });
     setBusy(true);
     setStartingRun(true);
@@ -721,6 +727,10 @@ export default function GameHub({ state, onExitHome, onToast }) {
               playerType={player.playerType}
               bestScore={player.bestScore}
               rank={player.rank}
+              hasDrinksResponse={Boolean(state?.drinks?.hasResponse)}
+              onOpenDrinks={() => {
+                window.location.hash = '#/drinks';
+              }}
             />
 
             <Leaderboard

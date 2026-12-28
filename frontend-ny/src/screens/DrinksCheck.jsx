@@ -86,164 +86,179 @@ export default function DrinksCheck({ state, onExitHome, onStateUpdate, onToast 
   const [plannedDrinks, setPlannedDrinks] = useState(3);
   const [muted, setMuted] = useState(readMuted);
 
-  const snakeAudiosRef = useRef({});
   const audioCtxRef = useRef(null);
+  const normalGainRef = useRef(null);
   const lvl10GainRef = useRef(null);
-  const lvl10BufferRef = useRef(null);
-  const lvl10ArrayBufRef = useRef(null);
-  const lvl10FetchingRef = useRef(false);
-  const lvl10SourceRef = useRef(null);
+  const activeSourceRef = useRef(null);
+  const fallbackAudioRef = useRef(null);
+  const rawBytesRef = useRef({}); // { [zone]: ArrayBuffer }
+  const buffersRef = useRef({}); // { [zone]: AudioBuffer }
+  const fetchingRef = useRef({}); // { [zone]: Promise<ArrayBuffer|null> }
+  const prefetchStartedRef = useRef(false);
   const lastZoneRef = useRef('none');
-  const unlockedRef = useRef(false);
+  const mountedRef = useRef(true);
 
-  const stopLvl10Boost = useCallback(() => {
-    if (lvl10SourceRef.current) {
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const stopActiveSource = useCallback(() => {
+    if (activeSourceRef.current) {
       try {
-        lvl10SourceRef.current.stop();
-        lvl10SourceRef.current.disconnect();
+        activeSourceRef.current.stop();
+        activeSourceRef.current.disconnect();
       } catch {}
-      lvl10SourceRef.current = null;
+      activeSourceRef.current = null;
     }
   }, []);
 
   const stopSnakeSounds = useCallback(() => {
-    stopLvl10Boost();
-    Object.values(snakeAudiosRef.current).forEach((el) => {
-      if (!el) return;
-      el.pause();
+    stopActiveSource();
+    const fb = fallbackAudioRef.current;
+    if (fb) {
+      fb.pause();
       try {
-        el.currentTime = 0;
+        fb.currentTime = 0;
       } catch {}
-    });
-  }, [stopLvl10Boost]);
-
-  const decodeLvl10IfReady = useCallback(() => {
-    const ctx = audioCtxRef.current;
-    const arr = lvl10ArrayBufRef.current;
-    if (!ctx || !arr || lvl10BufferRef.current) return;
-    // Copy buffer because decodeAudioData detaches the original ArrayBuffer
-    const copy = arr.slice(0);
-    ctx
-      .decodeAudioData(copy)
-      .then((buf) => {
-        if (buf) lvl10BufferRef.current = buf;
-      })
-      .catch(() => {});
-  }, []);
-
-  const ensureSnakeAudio = useCallback(() => {
-    Object.entries(SNAKE_CLIPS).forEach(([zone, url]) => {
-      if (!snakeAudiosRef.current[zone]) {
-        const a = new Audio(url);
-        a.preload = 'auto';
-        a.volume = zone === 'max' ? 1.0 : 0.95;
-        a.setAttribute('playsinline', '');
-        snakeAudiosRef.current[zone] = a;
-      }
-    });
-    // Kick off raw fetch of level 10 immediately so bytes are already cached on device
-    if (!lvl10ArrayBufRef.current && !lvl10FetchingRef.current) {
-      lvl10FetchingRef.current = true;
-      fetch(SNAKE_CLIPS.max)
-        .then((r) => (r.ok ? r.arrayBuffer() : null))
-        .then((arr) => {
-          if (arr) {
-            lvl10ArrayBufRef.current = arr;
-            decodeLvl10IfReady();
-          }
-        })
-        .catch(() => {
-          lvl10FetchingRef.current = false;
-        });
     }
-    // Prepare Web Audio API GainNode for 500% (5.0x) level 10 boost
+  }, [stopActiveSource]);
+
+  const ensureAudioGraph = useCallback(() => {
     const Ctx = window.AudioContext || window.webkitAudioContext;
-    if (Ctx && !audioCtxRef.current) {
+    if (!Ctx) return null;
+    if (!audioCtxRef.current) {
       try {
         const ctx = new Ctx();
-        const gain = ctx.createGain();
-        gain.gain.value = 5.0; // 500% volume boost
+        const normalGain = ctx.createGain();
+        normalGain.gain.value = 0.95;
+        normalGain.connect(ctx.destination);
+
+        // True 500% (5.0x) GainNode + speaker-safe limiter for level 10
+        const lvl10Gain = ctx.createGain();
+        lvl10Gain.gain.value = 5.0;
         const limiter = ctx.createDynamicsCompressor();
         limiter.threshold.value = -0.5;
         limiter.knee.value = 3;
         limiter.ratio.value = 20;
         limiter.attack.value = 0.003;
         limiter.release.value = 0.1;
-        gain.connect(limiter);
+        lvl10Gain.connect(limiter);
         limiter.connect(ctx.destination);
-        audioCtxRef.current = ctx;
-        lvl10GainRef.current = gain;
-        decodeLvl10IfReady();
-      } catch {}
-    } else if (audioCtxRef.current) {
-      decodeLvl10IfReady();
-    }
-  }, [decodeLvl10IfReady]);
 
-  // Pre-fetch level 10 MP3 bytes right when DrinksCheck mounts so sliding to 10 never waits
-  useEffect(() => {
-    if (!lvl10ArrayBufRef.current && !lvl10FetchingRef.current) {
-      lvl10FetchingRef.current = true;
-      fetch(SNAKE_CLIPS.max)
+        audioCtxRef.current = ctx;
+        normalGainRef.current = normalGain;
+        lvl10GainRef.current = lvl10Gain;
+      } catch {
+        return null;
+      }
+    }
+    return audioCtxRef.current;
+  }, []);
+
+  const decodeZoneBuffer = useCallback(
+    (zone) => {
+      if (buffersRef.current[zone]) return Promise.resolve(buffersRef.current[zone]);
+      const ctx = audioCtxRef.current;
+      const raw = rawBytesRef.current[zone];
+      if (!ctx || !raw) return Promise.resolve(null);
+      try {
+        return ctx
+          .decodeAudioData(raw.slice(0))
+          .then((buf) => {
+            if (buf && mountedRef.current) buffersRef.current[zone] = buf;
+            return buf || null;
+          })
+          .catch(() => null);
+      } catch {
+        return Promise.resolve(null);
+      }
+    },
+    []
+  );
+
+  const fetchZoneBytes = useCallback(
+    (zone) => {
+      const url = SNAKE_CLIPS[zone];
+      if (!url) return Promise.resolve(null);
+      if (rawBytesRef.current[zone]) {
+        return decodeZoneBuffer(zone).then(() => rawBytesRef.current[zone]);
+      }
+      if (fetchingRef.current[zone]) return fetchingRef.current[zone];
+      const p = fetch(url)
         .then((r) => (r.ok ? r.arrayBuffer() : null))
         .then((arr) => {
-          if (arr) {
-            lvl10ArrayBufRef.current = arr;
-            decodeLvl10IfReady();
+          if (arr && mountedRef.current) {
+            rawBytesRef.current[zone] = arr;
+            decodeZoneBuffer(zone);
           }
+          return arr || null;
         })
         .catch(() => {
-          lvl10FetchingRef.current = false;
+          delete fetchingRef.current[zone];
+          return null;
         });
+      fetchingRef.current[zone] = p;
+      return p;
+    },
+    [decodeZoneBuffer]
+  );
+
+  const ensureSnakeAudio = useCallback(() => {
+    ensureAudioGraph();
+    if (!fallbackAudioRef.current) {
+      const a = new Audio();
+      a.preload = 'none';
+      a.setAttribute('playsinline', '');
+      fallbackAudioRef.current = a;
     }
-  }, [decodeLvl10IfReady]);
+    // Load clips ONE BY ONE (level 10 first!) instead of opening 8 concurrent downloads
+    if (!prefetchStartedRef.current) {
+      prefetchStartedRef.current = true;
+      const order = ['max', 's1', 's23', 's45', 's6', 's7', 'goat'];
+      order.reduce(
+        (chain, z) => chain.then(() => (mountedRef.current ? fetchZoneBytes(z) : null)),
+        Promise.resolve()
+      );
+    } else if (audioCtxRef.current) {
+      Object.keys(rawBytesRef.current).forEach((z) => {
+        if (!buffersRef.current[z]) decodeZoneBuffer(z);
+      });
+    }
+  }, [decodeZoneBuffer, ensureAudioGraph, fetchZoneBytes]);
+
+  // Pre-fetch ONLY the small 91KB level-10 clip on mount; rest load sequentially on slider step
+  useEffect(() => {
+    fetchZoneBytes('max');
+  }, [fetchZoneBytes]);
 
   const unlockSnakeAudio = useCallback(() => {
+    const ctx = ensureAudioGraph();
     ensureSnakeAudio();
-    if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
-      audioCtxRef.current.resume().catch(() => {});
+    if (ctx && ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
     }
-    if (unlockedRef.current || muted) return;
-    unlockedRef.current = true;
-    Object.entries(snakeAudiosRef.current).forEach(([zone, el]) => {
-      if (!el || zone === lastZoneRef.current) return;
-      try {
-        el.muted = true;
-        const p = el.play();
-        if (p && typeof p.then === 'function') {
-          p.then(() => {
-            // Never pause an element if the user already slid into its zone while unlocking!
-            if (lastZoneRef.current !== zone) {
-              el.pause();
-              el.currentTime = 0;
-            }
-            el.muted = false;
-          }).catch(() => {
-            el.muted = false;
-          });
-        } else {
-          if (lastZoneRef.current !== zone) {
-            el.pause();
-            el.currentTime = 0;
-          }
-          el.muted = false;
-        }
-      } catch {
-        try {
-          el.muted = false;
-        } catch {}
-      }
-    });
-  }, [ensureSnakeAudio, muted]);
+  }, [ensureAudioGraph, ensureSnakeAudio]);
 
-  const playHtml5Fallback = useCallback((zone) => {
-    const target = snakeAudiosRef.current[zone];
-    if (!target) return;
+  const playSingleFallback = useCallback((zone) => {
+    const url = SNAKE_CLIPS[zone];
+    if (!url) return;
+    if (!fallbackAudioRef.current) {
+      const a = new Audio();
+      a.preload = 'none';
+      a.setAttribute('playsinline', '');
+      fallbackAudioRef.current = a;
+    }
+    const el = fallbackAudioRef.current;
     try {
-      target.muted = false;
-      target.volume = zone === 'max' ? 1.0 : 0.95;
-      target.currentTime = 0;
-      const p = target.play();
+      const absUrl = new URL(url, window.location.href).href;
+      if (el.src !== absUrl) el.src = url;
+      el.muted = false;
+      el.volume = zone === 'max' ? 1.0 : 0.95;
+      el.currentTime = 0;
+      const p = el.play();
       if (p && typeof p.catch === 'function') p.catch(() => {});
     } catch {}
   }, []);
@@ -251,6 +266,7 @@ export default function DrinksCheck({ state, onExitHome, onStateUpdate, onToast 
   const handlePlannedChange = useCallback(
     (nextVal) => {
       setPlannedDrinks(nextVal);
+      const ctx = ensureAudioGraph();
       ensureSnakeAudio();
       const maxVal = config?.sliderMax || 10;
       const zone = snakeZoneForValue(nextVal, maxVal);
@@ -260,44 +276,53 @@ export default function DrinksCheck({ state, onExitHome, onStateUpdate, onToast 
       stopSnakeSounds();
       if (muted || zone === 'none') return;
 
-      // True 500% boost via Web Audio GainNode for level 10 — only when ctx is running/resumed!
-      if (zone === 'max' && audioCtxRef.current && lvl10GainRef.current && lvl10BufferRef.current) {
-        const ctx = audioCtxRef.current;
-        const startBoosted = () => {
-          if (lastZoneRef.current !== 'max' || muted) return;
-          if (ctx.state !== 'running') {
-            playHtml5Fallback('max');
-            return;
-          }
-          try {
-            stopLvl10Boost();
-            const src = ctx.createBufferSource();
-            src.buffer = lvl10BufferRef.current;
-            src.connect(lvl10GainRef.current);
-            src.start(0);
-            lvl10SourceRef.current = src;
-          } catch {
-            playHtml5Fallback('max');
-          }
-        };
-
-        if (ctx.state === 'running') {
-          startBoosted();
+      const playDecoded = (buf) => {
+        if (lastZoneRef.current !== zone || muted || !ctx || ctx.state !== 'running') {
+          if (lastZoneRef.current === zone && !muted) playSingleFallback(zone);
           return;
         }
-        // Resume inside user gesture and play boosted once running; fall back to HTML5 if blocked
+        try {
+          stopActiveSource();
+          const src = ctx.createBufferSource();
+          src.buffer = buf;
+          src.connect(zone === 'max' ? lvl10GainRef.current : normalGainRef.current);
+          src.start(0);
+          activeSourceRef.current = src;
+        } catch {
+          playSingleFallback(zone);
+        }
+      };
+
+      // If decoded buffer is ready, play through single Web Audio context (500% boost at level 10!)
+      const existingBuf = buffersRef.current[zone];
+      if (ctx && existingBuf) {
+        if (ctx.state === 'running') {
+          playDecoded(existingBuf);
+          return;
+        }
         ctx
           .resume()
-          .then(startBoosted)
+          .then(() => playDecoded(existingBuf))
           .catch(() => {
-            if (lastZoneRef.current === 'max' && !muted) playHtml5Fallback('max');
+            if (lastZoneRef.current === zone && !muted) playSingleFallback(zone);
           });
         return;
       }
 
-      playHtml5Fallback(zone);
+      // Not decoded yet: stream immediately on the single fallback <audio> AND prioritize decoding
+      playSingleFallback(zone);
+      fetchZoneBytes(zone);
     },
-    [config?.sliderMax, ensureSnakeAudio, muted, playHtml5Fallback, stopLvl10Boost, stopSnakeSounds]
+    [
+      config?.sliderMax,
+      ensureAudioGraph,
+      ensureSnakeAudio,
+      fetchZoneBytes,
+      muted,
+      playSingleFallback,
+      stopActiveSource,
+      stopSnakeSounds,
+    ]
   );
 
   function toggleMute() {
@@ -326,8 +351,8 @@ export default function DrinksCheck({ state, onExitHome, onStateUpdate, onToast 
           audioCtxRef.current.close();
         } catch {}
         audioCtxRef.current = null;
+        normalGainRef.current = null;
         lvl10GainRef.current = null;
-        lvl10BufferRef.current = null;
       }
     };
   }, [stopSnakeSounds]);

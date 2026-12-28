@@ -2,7 +2,13 @@ import React from 'react';
 import { GAME_CONTENT } from '../config/gameContent';
 import { downloadPartyIcs, getGoogleCalendarUrl } from '../utils/calendar';
 
-export default function OfficialInviteCard({ playerType = null, bestScore = null, rank = null }) {
+export default function OfficialInviteCard({
+  playerType = null,
+  bestScore = null,
+  rank = null,
+  hasDrinksResponse = false,
+  onOpenDrinks = null,
+}) {
   const inv = GAME_CONTENT.invite;
 
   return (
@@ -53,6 +59,18 @@ export default function OfficialInviteCard({ playerType = null, bestScore = null
           Add to calendar
         </button>
       </div>
+
+      <button
+        type="button"
+        onClick={() => {
+          if (onOpenDrinks) onOpenDrinks();
+          else window.location.hash = '#/drinks';
+        }}
+        className="mt-3 w-full border border-emeraldLux bg-emeraldLux px-4 py-3.5 text-sm font-medium text-white transition-opacity hover:opacity-90"
+        style={{ borderRadius: '2px' }}
+      >
+        {hasDrinksResponse ? 'Edit my drink details' : 'Next step: Fill out drink details'}
+      </button>
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs font-light text-bottle/65">
         <a

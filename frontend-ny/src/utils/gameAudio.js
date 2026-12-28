@@ -135,14 +135,14 @@ class GameAudioController {
     if (!this.main) {
       this.main = new Audio(TRACK_URL);
       this.main.loop = true;
-      this.main.preload = 'metadata';
+      this.main.preload = 'none';
       this.main.volume = 0.95;
       this.main.setAttribute('playsinline', '');
     }
     if (!this.lose) {
       this.lose = new Audio(LOSE_URL);
       this.lose.loop = false;
-      this.lose.preload = 'auto';
+      this.lose.preload = 'none';
       this.lose.volume = 0.95;
       this.lose.setAttribute('playsinline', '');
       this.lose.addEventListener('ended', () => {
@@ -291,7 +291,7 @@ class GameAudioController {
   /**
    * Call synchronously inside the Start button tap handler for iOS Safari autoplay compliance!
    */
-  playMain(startAtSec = 20) {
+  playMain(startAtSec = 0) {
     this.ensureElements();
     this.activeMode = 'main';
     this.pauseIntroPlayback();
@@ -305,16 +305,8 @@ class GameAudioController {
     try {
       if (Number.isFinite(startAtSec) && startAtSec > 0 && this.main.readyState >= 1) {
         this.main.currentTime = startAtSec;
-      } else if (Number.isFinite(startAtSec) && startAtSec > 0) {
-        const seekOnMeta = () => {
-          this.main.removeEventListener('loadedmetadata', seekOnMeta);
-          try {
-            if (this.activeMode === 'main' && this.main.currentTime < 1) {
-              this.main.currentTime = startAtSec;
-            }
-          } catch {}
-        };
-        this.main.addEventListener('loadedmetadata', seekOnMeta);
+      } else {
+        this.main.currentTime = 0;
       }
     } catch {}
     return this.safePlay(this.main);
