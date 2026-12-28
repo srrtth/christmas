@@ -403,3 +403,75 @@ var Db = (function () {
     logInfo: logInfo,
   };
 })();
+
+/**
+ * Owner-only helper (run manually from Apps Script editor; NOT exposed via doPost).
+ * Creates timestamped Drive backup copies before resetting New Year DB and Games DB.
+ * Pass `true` only if you also want uploaded photos moved to Drive Trash.
+ */
+function resetNewYearDb(trashPhotos) {
+  var props = PropertiesService.getScriptProperties();
+  var stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  var summary = { backups: [], resetMain: false, resetGames: false, trashedPhotos: 0 };
+
+  var mainId = props.getProperty('DRIVE_FILE_ID');
+  if (mainId) {
+    var mainFile = DriveApp.getFileById(mainId);
+    var mainParents = mainFile.getParents();
+    var mainBackup = mainParents.hasNext()
+      ? mainFile.makeCopy('backup_newyear_db_' + stamp + '.json', mainParents.next())
+      : mainFile.makeCopy('backup_newyear_db_' + stamp + '.json');
+    summary.backups.push({ file: 'main', backupId: mainBackup.getId(), name: mainBackup.getName() });
+    mainFile.setContent(JSON.stringify(Db.normalizeDb({}), null, 2));
+    summary.resetMain = true;
+  }
+
+  var gamesId = props.getProperty('GAMES_DRIVE_FILE_ID');
+  if (gamesId) {
+    var gamesFile = DriveApp.getFileById(gamesId);
+    var gamesParents = gamesFile.getParents();
+    var gamesBackup = gamesParents.hasNext()
+      ? gamesFile.makeCopy('backup_newyear_games_db_' + stamp + '.json', gamesParents.next())
+      : gamesFile.makeCopy('backup_newyear_games_db_' + stamp + '.json');
+    summary.backups.push({ file: 'games', backupId: gamesBackup.getId(), name: gamesBackup.getName() });
+    gamesFile.setContent(
+      JSON.stringify(
+        {
+          schemaVersion: 1,
+          gameConfig: {
+            isOpen: true,
+            leaderboardFrozen: false,
+            frozenAtIso: null,
+            frozenSnapshot: null,
+            maxTries: 3,
+          },
+          players: {},
+          announcements: [],
+          resetHistory: [],
+        },
+        null,
+        2
+      )
+    );
+    summary.resetGames = true;
+  }
+
+  if (trashPhotos === true) {
+    var folderId = props.getProperty('PHOTOS_FOLDER_ID');
+    if (folderId) {
+      var files = DriveApp.getFolderById(folderId).getFiles();
+      while (files.hasNext()) {
+        files.next().setTrashed(true);
+        summary.trashedPhotos++;
+      }
+    }
+  }
+
+  try {
+    CacheService.getScriptCache().removeAll(['ny_meta_cfg_v1', 'ny_lb_cache_v1', 'ny_ann_cache_v1']);
+  } catch (e) {}
+
+  Db.logInfo('db.reset_complete', summary);
+  console.log(JSON.stringify(summary, null, 2));
+  return summary;
+}
