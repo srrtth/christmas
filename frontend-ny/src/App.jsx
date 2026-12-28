@@ -17,20 +17,62 @@ import { lazyWithRetry } from './utils/lazyWithRetry';
 
 const DrinksCheck = lazyWithRetry(() => import('./screens/DrinksCheck'));
 const INTENDED_ROUTE_KEY = 'ny_party_intended_route';
+const APP_STATE_CACHE_KEY = 'ny_party_cached_state_v1';
+const GAME_CACHE_KEY = 'ny_party_cached_game_v1';
+const DRINKS_CACHE_KEY = 'ny_party_cached_drinks_v1';
+
+function readCachedAppState() {
+  try {
+    const raw = window.localStorage.getItem(APP_STATE_CACHE_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return parsed?.me?.id ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedAppState(nextState) {
+  try {
+    if (nextState?.me?.id) {
+      window.localStorage.setItem(APP_STATE_CACHE_KEY, JSON.stringify(nextState));
+    } else {
+      window.localStorage.removeItem(APP_STATE_CACHE_KEY);
+    }
+  } catch {}
+}
+
+function clearAllSessionCaches() {
+  try {
+    window.localStorage.removeItem(APP_STATE_CACHE_KEY);
+    window.localStorage.removeItem(GAME_CACHE_KEY);
+    window.localStorage.removeItem(DRINKS_CACHE_KEY);
+  } catch {}
+}
 
 export default function App() {
+  const initialToken = getGuestToken();
+  const initialCachedState = initialToken ? readCachedAppState() : null;
   const [route, setRoute] = useState(() => window.location.hash || '#/');
-  const [appState, setAppState] = useState(null);
+  const [appState, setAppStateRaw] = useState(initialCachedState);
   const [lastOtpInfo, setLastOtpInfo] = useState(null);
   const [guestPhotoUrl, setGuestPhotoUrl] = useState(null);
   const [guestPhotoState, setGuestPhotoState] = useState('none'); // 'none' | 'loading' | 'ready' | 'error'
-  const [booting, setBooting] = useState(true);
+  const [booting, setBooting] = useState(() => Boolean(initialToken && !initialCachedState));
   const [toast, setToast] = useState(null);
   const [safariDismissed, setSafariDismissed] = useState(false);
   const [serverTime, setServerTime] = useState({
-    serverNowIso: null,
-    countdownTargetIso: APP_CONFIG.countdownTargetIso,
+    serverNowIso: initialCachedState?.config?.serverNowIso || null,
+    countdownTargetIso:
+      initialCachedState?.config?.countdownTargetIso || APP_CONFIG.countdownTargetIso,
   });
+
+  const setAppState = useCallback((nextOrFn) => {
+    setAppStateRaw((prev) => {
+      const next = typeof nextOrFn === 'function' ? nextOrFn(prev) : nextOrFn;
+      writeCachedAppState(next);
+      return next;
+    });
+  }, []);
 
   const toastTimerRef = useRef(null);
   const iab = detectInAppBrowser();
@@ -131,7 +173,9 @@ export default function App() {
       } catch (err) {
         if (err.code === 'UNAUTHORIZED') {
           setGuestToken('');
-        } else if (active) {
+          clearAllSessionCaches();
+          setAppState(null);
+        } else if (active && !readCachedAppState()) {
           showToast({ type: 'error', message: err.message });
         }
       } finally {
@@ -168,6 +212,7 @@ export default function App() {
       // Clear local token regardless
     }
     setGuestToken('');
+    clearAllSessionCaches();
     setAppState(null);
     setGuestPhotoUrl(null);
     setGuestPhotoState('none');

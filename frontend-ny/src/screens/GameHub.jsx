@@ -12,6 +12,24 @@ import { lazyWithRetry } from '../utils/lazyWithRetry';
 const RidePreview3D = lazyWithRetry(() => import('../components/RidePreview3D'));
 
 const PENDING_FINISH_KEY = 'ny_party_pending_game_finish';
+const GAME_CACHE_KEY = 'ny_party_cached_game_v1';
+
+function readGameCache() {
+  try {
+    const raw = window.localStorage.getItem(GAME_CACHE_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return parsed?.player ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeGameCache(data) {
+  try {
+    if (data?.player) window.localStorage.setItem(GAME_CACHE_KEY, JSON.stringify(data));
+    else window.localStorage.removeItem(GAME_CACHE_KEY);
+  } catch {}
+}
 
 function readPendingFinish() {
   try {
@@ -30,9 +48,24 @@ function writePendingFinish(payload) {
 }
 
 export default function GameHub({ state, onExitHome, onToast }) {
-  const [loading, setLoading] = useState(true);
-  const [gameState, setGameState] = useState(null);
-  const [view, setView] = useState('setup'); // 'setup' | 'food' | 'howto' | 'playing' | 'after_run' | 'home'
+  const initialCache = readGameCache();
+  const [loading, setLoading] = useState(() => !initialCache);
+  const [gameState, setGameStateRaw] = useState(initialCache);
+  const [view, setView] = useState(() => {
+    if (!initialCache) return 'setup';
+    if (initialCache.player?.completedAllTries) return 'home';
+    if (!initialCache.player?.preferencesSaved) return 'setup';
+    if (!initialCache.player?.practiceCompleted) return 'howto';
+    return 'setup';
+  }); // 'setup' | 'food' | 'howto' | 'playing' | 'after_run' | 'home'
+
+  const setGameState = useCallback((nextOrFn) => {
+    setGameStateRaw((prev) => {
+      const next = typeof nextOrFn === 'function' ? nextOrFn(prev) : nextOrFn;
+      writeGameCache(next);
+      return next;
+    });
+  }, []);
   const [ride, setRide] = useState('cab');
   const [bottle, setBottle] = useState('water');
   const [food, setFood] = useState('veg');
@@ -115,7 +148,9 @@ export default function GameHub({ state, onExitHome, onToast }) {
   }
 
   const loadGameState = useCallback(async () => {
-    setLoading(true);
+    if (!readGameCache()) {
+      setLoading(true);
+    }
     try {
       // Auto-retry any unsent score saved before a network drop / crash!
       await flushPendingFinish();
@@ -127,21 +162,22 @@ export default function GameHub({ state, onExitHome, onToast }) {
         onExitHome();
         return;
       }
-      if (data.player.completedAllTries) {
-        setView('home');
-      } else if (!data.player.preferencesSaved) {
-        setView('setup');
-      } else if (!data.player.practiceCompleted) {
-        setView('howto');
-      } else {
-        setView('setup');
-      }
+      setView((curr) => {
+        // Don't kick a player out of an active run/result during background sync
+        if (curr === 'playing' || curr === 'after_run' || curr === 'food') return curr;
+        if (data.player.completedAllTries) return 'home';
+        if (!data.player.preferencesSaved) return 'setup';
+        if (!data.player.practiceCompleted) return 'howto';
+        return 'setup';
+      });
     } catch (err) {
-      onToast?.({ type: 'error', message: err.message });
+      if (!readGameCache()) {
+        onToast?.({ type: 'error', message: err.message });
+      }
     } finally {
       setLoading(false);
     }
-  }, [flushPendingFinish, onExitHome, onToast]);
+  }, [flushPendingFinish, onExitHome, onToast, setGameState]);
 
   useEffect(() => {
     loadGameState();

@@ -15,6 +15,23 @@ const SNAKE_CLIPS = {
   max: './audio/snake-lvl10.mp3',
 };
 const MUTE_KEY = 'ny_party_game_muted';
+const DRINKS_CACHE_KEY = 'ny_party_cached_drinks_v1';
+
+function readDrinksCache() {
+  try {
+    const raw = window.localStorage.getItem(DRINKS_CACHE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeDrinksCache(data) {
+  try {
+    if (data) window.localStorage.setItem(DRINKS_CACHE_KEY, JSON.stringify(data));
+    else window.localStorage.removeItem(DRINKS_CACHE_KEY);
+  } catch {}
+}
 
 function snakeZoneForValue(val, maxVal) {
   if (val <= 0) return 'none';
@@ -44,14 +61,18 @@ function snakeMoodLabel(drinks, max, labels) {
 }
 
 export default function DrinksCheck({ state, onExitHome, onStateUpdate, onToast }) {
-  const [loading, setLoading] = useState(true);
+  const initialCache = useRef(readDrinksCache());
+  const cached = initialCache.current;
+  const [loading, setLoading] = useState(() => !cached?.config);
   const [saving, setSaving] = useState(false);
-  const [config, setConfig] = useState(null);
-  const [lockedByCutoff, setLockedByCutoff] = useState(false);
-  const [existing, setExisting] = useState(null);
+  const [config, setConfig] = useState(() => cached?.config || null);
+  const [lockedByCutoff, setLockedByCutoff] = useState(() => Boolean(cached?.lockedByCutoff));
+  const [existing, setExisting] = useState(() => cached?.response || null);
 
   // Flow steps: 'drinker' | 'age' | 'non_alc' | 'byob' | 'drinks' | 'slider' | 'summary' | 'saved'
   const [step, setStep] = useState('drinker');
+  const stepRef = useRef('drinker');
+  stepRef.current = step;
 
   // Form values
   const [isDrinker, setIsDrinker] = useState(null);
@@ -69,6 +90,8 @@ export default function DrinksCheck({ state, onExitHome, onStateUpdate, onToast 
   const audioCtxRef = useRef(null);
   const lvl10GainRef = useRef(null);
   const lvl10BufferRef = useRef(null);
+  const lvl10ArrayBufRef = useRef(null);
+  const lvl10FetchingRef = useRef(false);
   const lvl10SourceRef = useRef(null);
   const lastZoneRef = useRef('none');
   const unlockedRef = useRef(false);
@@ -94,6 +117,20 @@ export default function DrinksCheck({ state, onExitHome, onStateUpdate, onToast 
     });
   }, [stopLvl10Boost]);
 
+  const decodeLvl10IfReady = useCallback(() => {
+    const ctx = audioCtxRef.current;
+    const arr = lvl10ArrayBufRef.current;
+    if (!ctx || !arr || lvl10BufferRef.current) return;
+    // Copy buffer because decodeAudioData detaches the original ArrayBuffer
+    const copy = arr.slice(0);
+    ctx
+      .decodeAudioData(copy)
+      .then((buf) => {
+        if (buf) lvl10BufferRef.current = buf;
+      })
+      .catch(() => {});
+  }, []);
+
   const ensureSnakeAudio = useCallback(() => {
     Object.entries(SNAKE_CLIPS).forEach(([zone, url]) => {
       if (!snakeAudiosRef.current[zone]) {
@@ -104,7 +141,22 @@ export default function DrinksCheck({ state, onExitHome, onStateUpdate, onToast 
         snakeAudiosRef.current[zone] = a;
       }
     });
-    // Pre-decode level 10 into Web Audio API for true 500% (5.0x) GainNode boost
+    // Kick off raw fetch of level 10 immediately so bytes are already cached on device
+    if (!lvl10ArrayBufRef.current && !lvl10FetchingRef.current) {
+      lvl10FetchingRef.current = true;
+      fetch(SNAKE_CLIPS.max)
+        .then((r) => (r.ok ? r.arrayBuffer() : null))
+        .then((arr) => {
+          if (arr) {
+            lvl10ArrayBufRef.current = arr;
+            decodeLvl10IfReady();
+          }
+        })
+        .catch(() => {
+          lvl10FetchingRef.current = false;
+        });
+    }
+    // Prepare Web Audio API GainNode for 500% (5.0x) level 10 boost
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (Ctx && !audioCtxRef.current) {
       try {
@@ -121,16 +173,30 @@ export default function DrinksCheck({ state, onExitHome, onStateUpdate, onToast 
         limiter.connect(ctx.destination);
         audioCtxRef.current = ctx;
         lvl10GainRef.current = gain;
-        fetch(SNAKE_CLIPS.max)
-          .then((r) => (r.ok ? r.arrayBuffer() : null))
-          .then((arr) => (arr ? ctx.decodeAudioData(arr) : null))
-          .then((buf) => {
-            if (buf) lvl10BufferRef.current = buf;
-          })
-          .catch(() => {});
+        decodeLvl10IfReady();
       } catch {}
+    } else if (audioCtxRef.current) {
+      decodeLvl10IfReady();
     }
-  }, []);
+  }, [decodeLvl10IfReady]);
+
+  // Pre-fetch level 10 MP3 bytes right when DrinksCheck mounts so sliding to 10 never waits
+  useEffect(() => {
+    if (!lvl10ArrayBufRef.current && !lvl10FetchingRef.current) {
+      lvl10FetchingRef.current = true;
+      fetch(SNAKE_CLIPS.max)
+        .then((r) => (r.ok ? r.arrayBuffer() : null))
+        .then((arr) => {
+          if (arr) {
+            lvl10ArrayBufRef.current = arr;
+            decodeLvl10IfReady();
+          }
+        })
+        .catch(() => {
+          lvl10FetchingRef.current = false;
+        });
+    }
+  }, [decodeLvl10IfReady]);
 
   const unlockSnakeAudio = useCallback(() => {
     ensureSnakeAudio();
@@ -139,22 +205,27 @@ export default function DrinksCheck({ state, onExitHome, onStateUpdate, onToast 
     }
     if (unlockedRef.current || muted) return;
     unlockedRef.current = true;
-    Object.values(snakeAudiosRef.current).forEach((el) => {
-      if (!el) return;
+    Object.entries(snakeAudiosRef.current).forEach(([zone, el]) => {
+      if (!el || zone === lastZoneRef.current) return;
       try {
         el.muted = true;
         const p = el.play();
         if (p && typeof p.then === 'function') {
           p.then(() => {
-            el.pause();
-            el.currentTime = 0;
+            // Never pause an element if the user already slid into its zone while unlocking!
+            if (lastZoneRef.current !== zone) {
+              el.pause();
+              el.currentTime = 0;
+            }
             el.muted = false;
           }).catch(() => {
             el.muted = false;
           });
         } else {
-          el.pause();
-          el.currentTime = 0;
+          if (lastZoneRef.current !== zone) {
+            el.pause();
+            el.currentTime = 0;
+          }
           el.muted = false;
         }
       } catch {
@@ -164,6 +235,18 @@ export default function DrinksCheck({ state, onExitHome, onStateUpdate, onToast 
       }
     });
   }, [ensureSnakeAudio, muted]);
+
+  const playHtml5Fallback = useCallback((zone) => {
+    const target = snakeAudiosRef.current[zone];
+    if (!target) return;
+    try {
+      target.muted = false;
+      target.volume = zone === 'max' ? 1.0 : 0.95;
+      target.currentTime = 0;
+      const p = target.play();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    } catch {}
+  }, []);
 
   const handlePlannedChange = useCallback(
     (nextVal) => {
@@ -177,30 +260,44 @@ export default function DrinksCheck({ state, onExitHome, onStateUpdate, onToast 
       stopSnakeSounds();
       if (muted || zone === 'none') return;
 
-      // True 500% boost via Web Audio GainNode for level 10
+      // True 500% boost via Web Audio GainNode for level 10 — only when ctx is running/resumed!
       if (zone === 'max' && audioCtxRef.current && lvl10GainRef.current && lvl10BufferRef.current) {
         const ctx = audioCtxRef.current;
-        if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-        try {
-          const src = ctx.createBufferSource();
-          src.buffer = lvl10BufferRef.current;
-          src.connect(lvl10GainRef.current);
-          src.start(0);
-          lvl10SourceRef.current = src;
+        const startBoosted = () => {
+          if (lastZoneRef.current !== 'max' || muted) return;
+          if (ctx.state !== 'running') {
+            playHtml5Fallback('max');
+            return;
+          }
+          try {
+            stopLvl10Boost();
+            const src = ctx.createBufferSource();
+            src.buffer = lvl10BufferRef.current;
+            src.connect(lvl10GainRef.current);
+            src.start(0);
+            lvl10SourceRef.current = src;
+          } catch {
+            playHtml5Fallback('max');
+          }
+        };
+
+        if (ctx.state === 'running') {
+          startBoosted();
           return;
-        } catch {}
+        }
+        // Resume inside user gesture and play boosted once running; fall back to HTML5 if blocked
+        ctx
+          .resume()
+          .then(startBoosted)
+          .catch(() => {
+            if (lastZoneRef.current === 'max' && !muted) playHtml5Fallback('max');
+          });
+        return;
       }
 
-      const target = snakeAudiosRef.current[zone];
-      if (!target) return;
-      try {
-        target.muted = false;
-        target.currentTime = 0;
-        const p = target.play();
-        if (p && typeof p.catch === 'function') p.catch(() => {});
-      } catch {}
+      playHtml5Fallback(zone);
     },
-    [config?.sliderMax, ensureSnakeAudio, muted, stopSnakeSounds]
+    [config?.sliderMax, ensureSnakeAudio, muted, playHtml5Fallback, stopLvl10Boost, stopSnakeSounds]
   );
 
   function toggleMute() {
@@ -236,12 +333,15 @@ export default function DrinksCheck({ state, onExitHome, onStateUpdate, onToast 
   }, [stopSnakeSounds]);
 
   const load = useCallback(async () => {
-    setLoading(true);
+    if (!readDrinksCache()?.config) {
+      setLoading(true);
+    }
     try {
       const data = await apiCall('drinks.getState');
+      writeDrinksCache(data);
       setConfig(data.config);
       setLockedByCutoff(Boolean(data.lockedByCutoff));
-      if (data.response) {
+      if (data.response && stepRef.current === 'drinker') {
         const r = data.response;
         setExisting(r);
         setIsDrinker(Boolean(r.isDrinker));
@@ -263,11 +363,13 @@ export default function DrinksCheck({ state, onExitHome, onStateUpdate, onToast 
         setSelectedDrinks(map);
         const firstType = Object.keys(map)[0];
         if (firstType) setActiveBottleType(firstType);
-      } else if (data.config?.options?.drinkTypes?.[0]) {
+      } else if (!data.response && data.config?.options?.drinkTypes?.[0] && stepRef.current === 'drinker') {
         setActiveBottleType(data.config.options.drinkTypes[0].id);
       }
     } catch (err) {
-      onToast?.({ type: 'error', message: err.message });
+      if (!readDrinksCache()?.config) {
+        onToast?.({ type: 'error', message: err.message });
+      }
     } finally {
       setLoading(false);
     }
@@ -336,6 +438,11 @@ export default function DrinksCheck({ state, onExitHome, onStateUpdate, onToast 
     try {
       const res = await apiCall('drinks.save', buildPayload());
       setExisting(res.response);
+      writeDrinksCache({
+        config,
+        lockedByCutoff,
+        response: res.response,
+      });
       if (res.state) onStateUpdate?.(res.state);
       setStep('saved');
       onToast?.({ type: 'success', message: copy.savedMessage });
