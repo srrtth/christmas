@@ -83,7 +83,7 @@ export default function DrinksCheck({ state, onExitHome, onStateUpdate, onToast 
   const [activeBottleType, setActiveBottleType] = useState('beer');
   const [mixer, setMixer] = useState('');
   const [nonAlc, setNonAlc] = useState('');
-  const [plannedDrinks, setPlannedDrinks] = useState(3);
+  const [plannedDrinks, setPlannedDrinks] = useState(0);
   const [muted, setMuted] = useState(readMuted);
 
   const audioCtxRef = useRef(null);
@@ -374,7 +374,7 @@ export default function DrinksCheck({ state, onExitHome, onStateUpdate, onToast 
         setByob(r.byob);
         setMixer(r.mixer || '');
         setNonAlc(r.nonAlcoholicChoice || '');
-        setPlannedDrinks(typeof r.plannedDrinks === 'number' ? r.plannedDrinks : 3);
+        setPlannedDrinks(typeof r.plannedDrinks === 'number' ? r.plannedDrinks : 0);
         const map = {};
         (r.drinks || []).forEach((d) => {
           const brands = data.config.options.brandsByType[d.type] || [];

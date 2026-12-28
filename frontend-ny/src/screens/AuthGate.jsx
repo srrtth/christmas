@@ -225,7 +225,7 @@ export default function AuthGate({
   onLogout,
   onToast,
 }) {
-  const [tab, setTab] = useState('login'); // 'login' | 'register' | 'reset'
+  const [tab, setTab] = useState('register'); // 'register' | 'login' | 'reset'
   const [resetStep, setResetStep] = useState('email'); // 'email' | 'confirm'
   const [loading, setLoading] = useState(false);
   const [bigFireworks, setBigFireworks] = useState(false);
@@ -526,8 +526,8 @@ export default function AuthGate({
           <div className="p-7 md:p-9">
             <div className="mb-7 flex items-center gap-6 border-b border-bottle/15 pb-3 text-sm">
               {[
-                { id: 'login', label: 'Sign in' },
                 { id: 'register', label: 'Register' },
+                { id: 'login', label: 'Sign in' },
                 { id: 'reset', label: 'Reset pin' },
               ].map((item) => (
                 <button
