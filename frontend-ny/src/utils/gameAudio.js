@@ -121,7 +121,7 @@ class GameAudioController {
   /**
    * Call synchronously inside the Start button tap handler for iOS Safari autoplay compliance!
    */
-  playMain(startAtSec = 14) {
+  playMain(startAtSec = 20) {
     this.ensureElements();
     this.activeMode = 'main';
     this.intro.pause();

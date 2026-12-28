@@ -148,8 +148,8 @@ export default function GameHub({ state, onExitHome, onToast }) {
   }
 
   async function startRun(isPractice) {
-    // Start full track immediately inside the tap handler (plays through the loading screen too!)
-    gameAudio.playMain(13);
+    // Start full track immediately inside the tap handler (20s -> end, plays through loading screen too!)
+    gameAudio.playMain(20);
     setBusy(true);
     setStartingRun(true);
     try {
