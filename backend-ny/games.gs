@@ -11,7 +11,12 @@ var GamesDb = (function () {
   var VALID_BOTTLES = { alcohol: true, water: true };
   var VALID_FOODS = { veg: true, non_veg: true };
   var MAP_URL = 'https://maps.app.goo.gl/5Vk1uhMbb3ji4iBC8';
-  var LOCK_TIMEOUT_MS = 15000;
+  var LOCK_TIMEOUT_MS = 20000;
+  var GDB_SNAP_PREFIX = 'ny_gdb_snap_v1_';
+  var GDB_SNAP_MAX_CHUNKS = 3;
+  var GDB_SNAP_CHUNK_SIZE = 85000;
+  var GDB_SNAP_TTL_SEC = 5;
+  var MAX_PENDING_RUNS = 5;
 
   // Player types based strictly on ride + bottle + food (NEVER allergies!)
   var PLAYER_TYPES = {
@@ -117,9 +122,81 @@ var GamesDb = (function () {
   function invalidateCache() {
     try {
       var cache = CacheService.getScriptCache();
-      cache.remove('ny_lb_cache_v1');
-      cache.remove('ny_ann_cache_v1');
+      var keys = ['ny_lb_cache_v1', 'ny_ann_cache_v1', GDB_SNAP_PREFIX + 'meta'];
+      for (var i = 0; i < GDB_SNAP_MAX_CHUNKS; i++) {
+        keys.push(GDB_SNAP_PREFIX + i);
+      }
+      if (typeof cache.removeAll === 'function') {
+        cache.removeAll(keys);
+      } else {
+        for (var j = 0; j < keys.length; j++) cache.remove(keys[j]);
+      }
     } catch (e) {}
+  }
+
+  function readCached(maxAgeSec) {
+    var cache = null;
+    try {
+      cache = CacheService.getScriptCache();
+      var metaRaw = cache.get(GDB_SNAP_PREFIX + 'meta');
+      if (metaRaw) {
+        var meta = JSON.parse(metaRaw);
+        if (meta && meta.chunks >= 1 && meta.chunks <= GDB_SNAP_MAX_CHUNKS) {
+          var chunkKeys = [];
+          for (var i = 0; i < meta.chunks; i++) chunkKeys.push(GDB_SNAP_PREFIX + i);
+          var joined = '';
+          var complete = true;
+          if (typeof cache.getAll === 'function') {
+            var map = cache.getAll(chunkKeys);
+            for (var k = 0; k < chunkKeys.length; k++) {
+              if (typeof map[chunkKeys[k]] !== 'string') {
+                complete = false;
+                break;
+              }
+              joined += map[chunkKeys[k]];
+            }
+          } else {
+            for (var c = 0; c < chunkKeys.length; c++) {
+              var part = cache.get(chunkKeys[c]);
+              if (typeof part !== 'string') {
+                complete = false;
+                break;
+              }
+              joined += part;
+            }
+          }
+          if (complete && joined) {
+            return normalizeDb(JSON.parse(joined));
+          }
+        }
+      }
+    } catch (e) {}
+
+    var gdb = read();
+    if (cache) {
+      try {
+        var serialized = JSON.stringify(gdb);
+        var numChunks = Math.ceil(serialized.length / GDB_SNAP_CHUNK_SIZE);
+        if (numChunks >= 1 && numChunks <= GDB_SNAP_MAX_CHUNKS) {
+          var ttl = typeof maxAgeSec === 'number' && maxAgeSec > 0 ? maxAgeSec : GDB_SNAP_TTL_SEC;
+          var entries = {};
+          for (var idx = 0; idx < numChunks; idx++) {
+            entries[GDB_SNAP_PREFIX + idx] = serialized.slice(
+              idx * GDB_SNAP_CHUNK_SIZE,
+              (idx + 1) * GDB_SNAP_CHUNK_SIZE
+            );
+          }
+          entries[GDB_SNAP_PREFIX + 'meta'] = JSON.stringify({ chunks: numChunks });
+          if (typeof cache.putAll === 'function') {
+            cache.putAll(entries, ttl);
+          } else {
+            var eKeys = Object.keys(entries);
+            for (var p = 0; p < eKeys.length; p++) cache.put(eKeys[p], entries[eKeys[p]], ttl);
+          }
+        }
+      } catch (e) {}
+    }
+    return gdb;
   }
 
   function getCachedLeaderboard(mainDb, gdb) {
@@ -210,6 +287,7 @@ var GamesDb = (function () {
         practiceCompleted: false,
         triesUsed: 0,
         activeRun: null,
+        pendingRuns: [],
         runs: [],
         scoresByGame: {
           road_to_party: {
@@ -243,6 +321,7 @@ var GamesDb = (function () {
       };
     }
     if (!Array.isArray(p.runs)) p.runs = [];
+    if (!Array.isArray(p.pendingRuns)) p.pendingRuns = [];
     if (!p.allergies || typeof p.allergies !== 'object') {
       p.allergies = { presets: [], otherText: '', none: false };
     }
@@ -427,12 +506,14 @@ var GamesDb = (function () {
   return {
     GAME_ID: GAME_ID,
     MAX_TRIES: MAX_TRIES,
+    MAX_PENDING_RUNS: MAX_PENDING_RUNS,
     MAP_URL: MAP_URL,
     VALID_RIDES: VALID_RIDES,
     VALID_BOTTLES: VALID_BOTTLES,
     VALID_FOODS: VALID_FOODS,
     PLAYER_TYPES: PLAYER_TYPES,
     read: read,
+    readCached: readCached,
     withLock: withLock,
     ensurePlayer: ensurePlayer,
     computePlayerType: computePlayerType,

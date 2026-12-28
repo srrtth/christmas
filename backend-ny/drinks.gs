@@ -444,7 +444,7 @@ var Drinks = (function () {
 /* ==================== Route Handlers ==================== */
 
 function handleDrinksGetState(token) {
-  var db = Db.read();
+  var db = Db.readCached();
   var user = Auth.requireGuestSession(db, token);
   var store = Drinks.ensureStore(db);
   return {

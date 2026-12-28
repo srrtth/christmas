@@ -982,7 +982,7 @@ function handleGuestLogout(token) {
 /* ==================== Guest & Photo Handlers ==================== */
 
 function handleGetState(token) {
-  var db = Db.read();
+  var db = Db.readCached();
   var user = Auth.requireGuestSession(db, token);
   return buildGuestState(db, user);
 }
@@ -1100,7 +1100,7 @@ function handlePhotoUploadThumb(token, payload) {
 }
 
 function handleGetOwnPhoto(token, payload) {
-  var db = Db.read();
+  var db = Db.readCached();
   var user = Auth.requireGuestSession(db, token);
   if (!user.photo || !user.photo.fileId) {
     return { dataUrl: null, isThumb: false };
@@ -1459,7 +1459,7 @@ function handleAdminGetDashboard(token) {
  * STRICTLY NO PHONE NUMBERS OR EMAILS in this endpoint for projector safety!
  */
 function handleAdminGetProjectorStats(token) {
-  var db = Db.read();
+  var db = Db.readCached();
   Auth.requireAdminSession(db, token);
   var appCfg = Db.getAppConfig(db);
   var stats = computeStats(db);
@@ -1959,11 +1959,11 @@ function sortedAnnouncements(gdb) {
 }
 
 function handleGameGetState(token) {
-  var mainDb = Db.read();
+  var mainDb = Db.readCached();
   var user = Auth.requireGuestSession(mainDb, token);
   var rsvp = ensureRsvpState(user);
-  var gdb = GamesDb.read();
-  var leaderboard = GamesDb.buildLeaderboard(mainDb, gdb);
+  var gdb = GamesDb.readCached();
+  var leaderboard = GamesDb.getCachedLeaderboard(mainDb, gdb);
   var player = GamesDb.ensurePlayer(gdb, user.id);
   return {
     allowed: rsvp.status === 'confirmed',
@@ -1974,13 +1974,13 @@ function handleGameGetState(token) {
     },
     player: GamesDb.sanitizePlayerState(player, gdb.gameConfig.maxTries || GamesDb.MAX_TRIES, leaderboard),
     leaderboard: leaderboard,
-    announcements: sortedAnnouncements(gdb),
+    announcements: GamesDb.getCachedAnnouncements(gdb),
     serverNowIso: new Date().toISOString(),
   };
 }
 
 function handleGameSavePreferences(token, payload) {
-  var mainDb = Db.read();
+  var mainDb = Db.readCached();
   var user = requireConfirmedGuest(mainDb, token);
 
   var food = String(payload.food || '').trim().toLowerCase();
@@ -2017,7 +2017,7 @@ function handleGameSavePreferences(token, payload) {
 }
 
 function handleGameStartRun(token, payload) {
-  var mainDb = Db.read();
+  var mainDb = Db.readCached();
   var user = requireConfirmedGuest(mainDb, token);
   var ride = String(payload.ride || '').trim().toLowerCase();
   var bottle = String(payload.bottle || '').trim().toLowerCase();
@@ -2045,8 +2045,7 @@ function handleGameStartRun(token, payload) {
 
     var nowMs = Date.now();
     var runId = 'run_' + Utilities.getUuid().slice(0, 12);
-    // Do NOT increment triesUsed yet so a crash/network drop never wrongly consumes a try!
-    p.activeRun = {
+    var runMeta = {
       runId: runId,
       ride: ride,
       bottle: bottle,
@@ -2054,6 +2053,16 @@ function handleGameStartRun(token, payload) {
       startedAtMs: nowMs,
       startedAtIso: new Date(nowMs).toISOString(),
     };
+    // Preserve recent uncompleted runIds so a slow/retried finishRun is never lost if a new run starts
+    if (p.activeRun && p.activeRun.runId) {
+      p.pendingRuns.push(p.activeRun);
+      var maxPending = GamesDb.MAX_PENDING_RUNS || 5;
+      if (p.pendingRuns.length > maxPending) {
+        p.pendingRuns = p.pendingRuns.slice(p.pendingRuns.length - maxPending);
+      }
+    }
+    // Do NOT increment triesUsed yet so a crash/network drop never wrongly consumes a try!
+    p.activeRun = runMeta;
     p.updatedAt = new Date(nowMs).toISOString();
 
     return {
@@ -2065,7 +2074,7 @@ function handleGameStartRun(token, payload) {
 }
 
 function handleGameFinishRun(token, payload) {
-  var mainDb = Db.read();
+  var mainDb = Db.readCached();
   var user = requireConfirmedGuest(mainDb, token);
   var runId = cleanText(payload.runId || '', 40);
   if (!runId) {
@@ -2090,8 +2099,18 @@ function handleGameFinishRun(token, payload) {
       }
     }
 
-    var active = p.activeRun;
-    if (!active || active.runId !== runId) {
+    var active = p.activeRun && p.activeRun.runId === runId ? p.activeRun : null;
+    var pendingIdx = -1;
+    if (!active && Array.isArray(p.pendingRuns)) {
+      for (var pr = 0; pr < p.pendingRuns.length; pr++) {
+        if (p.pendingRuns[pr] && p.pendingRuns[pr].runId === runId) {
+          active = p.pendingRuns[pr];
+          pendingIdx = pr;
+          break;
+        }
+      }
+    }
+    if (!active) {
       throw Auth.makeError('RUN_NOT_FOUND', 'This run session is invalid or already completed.');
     }
 
@@ -2101,7 +2120,8 @@ function handleGameFinishRun(token, payload) {
 
     if (active.isPractice) {
       p.practiceCompleted = true;
-      p.activeRun = null;
+      if (p.activeRun && p.activeRun.runId === runId) p.activeRun = null;
+      if (pendingIdx >= 0) p.pendingRuns.splice(pendingIdx, 1);
       p.updatedAt = nowIso;
       var lbPrac = GamesDb.buildLeaderboard(mainDb, gdb);
       return {
@@ -2122,6 +2142,7 @@ function handleGameFinishRun(token, payload) {
 
     if ((p.triesUsed || 0) >= maxTries) {
       p.activeRun = null;
+      p.pendingRuns = [];
       throw Auth.makeError('NO_TRIES_LEFT', 'All 3 tries are already recorded.');
     }
 
@@ -2142,7 +2163,9 @@ function handleGameFinishRun(token, payload) {
 
     p.runs.push(runRecord);
     p.triesUsed = (p.triesUsed || 0) + 1;
-    p.activeRun = null;
+    if (p.activeRun && p.activeRun.runId === runId) p.activeRun = null;
+    if (pendingIdx >= 0) p.pendingRuns.splice(pendingIdx, 1);
+    if (p.triesUsed >= maxTries) p.pendingRuns = [];
 
     var scoreRec = p.scoresByGame[GamesDb.GAME_ID];
     scoreRec.lastRunAtIso = nowIso;
@@ -2216,7 +2239,7 @@ function handleGameFinishRun(token, payload) {
 }
 
 function handleGameAbandonRun(token, payload) {
-  var mainDb = Db.read();
+  var mainDb = Db.readCached();
   var user = Auth.requireGuestSession(mainDb, token);
   var runId = cleanText(payload.runId || '', 40);
   return GamesDb.withLock(function (gdb) {
@@ -2230,9 +2253,9 @@ function handleGameAbandonRun(token, payload) {
 }
 
 function handleGameGetLeaderboard(token) {
-  var mainDb = Db.read();
+  var mainDb = Db.readCached();
   Auth.requireGuestSession(mainDb, token);
-  var gdb = GamesDb.read();
+  var gdb = GamesDb.readCached();
   return {
     leaderboardFrozen: Boolean(gdb.gameConfig.leaderboardFrozen),
     isOpen: gdb.gameConfig.isOpen,
@@ -2245,7 +2268,7 @@ function handleGameGetLeaderboard(token) {
  * Batch-fetches cached small thumbnails for public leaderboard usernames (zero PII!).
  */
 function handleGameGetLeaderboardPhotos(token, payload) {
-  var mainDb = Db.read();
+  var mainDb = Db.readCached();
   // Allow either valid guest OR admin token
   var isAdmin = String(token || '').indexOf('nya_') === 0;
   if (isAdmin) {
@@ -2258,23 +2281,24 @@ function handleGameGetLeaderboardPhotos(token, payload) {
   for (var i = 0; i < mainDb.users.length; i++) {
     byId[mainDb.users[i].id] = mainDb.users[i];
   }
-  var photos = {};
+  var entries = [];
   for (var j = 0; j < userIds.length; j++) {
     var uid = String(userIds[j] || '');
     var u = byId[uid];
     if (u && u.photo) {
       var targetId = u.photo.thumbFileId || u.photo.fileId;
-      var dataUrl = Db.readPhotoDataUrl(targetId, u.photo.mimeType);
-      if (dataUrl) photos[uid] = dataUrl;
+      if (targetId) {
+        entries.push({ userId: uid, fileId: targetId, mimeType: u.photo.mimeType });
+      }
     }
   }
-  return { photos: photos };
+  return { photos: Db.readPhotoDataUrlsBatch(entries) };
 }
 
 function handleGameGetAnnouncements(token) {
-  var mainDb = Db.read();
+  var mainDb = Db.readCached();
   Auth.requireGuestSession(mainDb, token);
-  var gdb = GamesDb.read();
+  var gdb = GamesDb.readCached();
   return { announcements: GamesDb.getCachedAnnouncements(gdb) };
 }
 
@@ -2336,6 +2360,7 @@ function handleAdminResetGuestTries(token, payload) {
     var prevBest = p.scoresByGame[GamesDb.GAME_ID].bestScore || 0;
     p.triesUsed = 0;
     p.activeRun = null;
+    p.pendingRuns = [];
     p.runs = [];
     p.playerType = null;
     p.scoresByGame[GamesDb.GAME_ID] = {
@@ -2489,9 +2514,9 @@ function handleAdminDeleteAnnouncement(token, payload) {
  * STRICTLY NO phones, emails, OR allergies!
  */
 function handleAdminGetProjectorLeaderboard(token) {
-  var mainDb = Db.read();
+  var mainDb = Db.readCached();
   Auth.requireAdminSession(mainDb, token);
-  var gdb = GamesDb.read();
+  var gdb = GamesDb.readCached();
   return {
     leaderboardFrozen: Boolean(gdb.gameConfig.leaderboardFrozen),
     isOpen: gdb.gameConfig.isOpen,

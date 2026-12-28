@@ -7,8 +7,9 @@ import OfficialInviteCard from '../components/OfficialInviteCard';
 import FestiveEffects from '../components/FestiveEffects';
 import LuxuryLoader from '../components/LuxuryLoader';
 import { gameAudio } from '../utils/gameAudio';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 
-const RidePreview3D = React.lazy(() => import('../components/RidePreview3D'));
+const RidePreview3D = lazyWithRetry(() => import('../components/RidePreview3D'));
 
 const PENDING_FINISH_KEY = 'ny_party_pending_game_finish';
 
@@ -40,6 +41,7 @@ export default function GameHub({ state, onExitHome, onToast }) {
   const [allergyOther, setAllergyOther] = useState('');
   const [activeRun, setActiveRun] = useState(null);
   const [lastRun, setLastRun] = useState(null);
+  const [unsavedRun, setUnsavedRun] = useState(() => readPendingFinish());
   const [lastResultMeta, setLastResultMeta] = useState({ isNewHighScore: false, prevRank: null });
   const [busy, setBusy] = useState(false);
   const [startingRun, setStartingRun] = useState(false);
@@ -52,12 +54,15 @@ export default function GameHub({ state, onExitHome, onToast }) {
     };
   }, []);
 
-  // Start the faded 0-18s intro loop immediately on entering the game lobby (even while loading)
-  // and keep it running during setup/food/howto. On results/home only stop BGM so the lose clip finishes.
+  // Start the faded 0-17s intro loop immediately on entering the game lobby (even while loading)
+  // and keep it running during setup/food/howto. Only preload the 4MB main track once lobby is ready
+  // so it never starves game.getState or the 3D ride preview chunk on slow mobile networks.
   useEffect(() => {
     const isLobby = loading || !gameState || view === 'setup' || view === 'food' || view === 'howto';
     if (isLobby && !startingRun) {
-      gameAudio.preloadMain();
+      if (!loading && gameState) {
+        gameAudio.preloadMain();
+      }
       gameAudio.playIntro();
       const unlock = () => {
         if (!gameAudio.isMuted() && !startingRun) {
@@ -73,6 +78,38 @@ export default function GameHub({ state, onExitHome, onToast }) {
     return undefined;
   }, [loading, gameState, view, startingRun]);
 
+  const flushPendingFinish = useCallback(async () => {
+    const pending = readPendingFinish();
+    if (!pending?.runId) {
+      setUnsavedRun(null);
+      return { ok: true, recovered: null };
+    }
+    try {
+      const recovered = await apiCall('game.finishRun', pending);
+      writePendingFinish(null);
+      setUnsavedRun(null);
+      if (recovered?.run) setLastRun(recovered.run);
+      if (recovered?.player && recovered?.leaderboard) {
+        setGameState((prev) =>
+          prev
+            ? { ...prev, player: recovered.player, leaderboard: recovered.leaderboard }
+            : prev
+        );
+      }
+      onToast?.({ type: 'success', message: 'Saved your previous run safely!' });
+      return { ok: true, recovered };
+    } catch (err) {
+      // Clear permanently unrecoverable stale runs so the player is never stuck looping on them
+      if (err?.code === 'RUN_NOT_FOUND' || err?.code === 'NO_TRIES_LEFT' || err?.code === 'INVALID_RUN') {
+        writePendingFinish(null);
+        setUnsavedRun(null);
+        return { ok: true, recovered: null, dropped: true };
+      }
+      setUnsavedRun(pending);
+      return { ok: false, error: err };
+    }
+  }, [onToast]);
+
   function handleToggleMute() {
     setMuted(gameAudio.toggleMute());
   }
@@ -81,17 +118,7 @@ export default function GameHub({ state, onExitHome, onToast }) {
     setLoading(true);
     try {
       // Auto-retry any unsent score saved before a network drop / crash!
-      const pending = readPendingFinish();
-      if (pending?.runId) {
-        try {
-          const recovered = await apiCall('game.finishRun', pending);
-          writePendingFinish(null);
-          setLastRun(recovered.run);
-          onToast?.({ type: 'success', message: 'Saved your previous run safely!' });
-        } catch {
-          // Leave queued if still offline
-        }
-      }
+      await flushPendingFinish();
 
       const data = await apiCall('game.getState');
       setGameState(data);
@@ -114,7 +141,7 @@ export default function GameHub({ state, onExitHome, onToast }) {
     } finally {
       setLoading(false);
     }
-  }, [onExitHome, onToast]);
+  }, [flushPendingFinish, onExitHome, onToast]);
 
   useEffect(() => {
     loadGameState();
@@ -149,6 +176,24 @@ export default function GameHub({ state, onExitHome, onToast }) {
   }
 
   async function startRun(isPractice) {
+    // Always flush any unsaved prior run BEFORE starting a new one so scores are never lost
+    if (readPendingFinish()?.runId) {
+      setBusy(true);
+      const flushed = await flushPendingFinish();
+      setBusy(false);
+      if (!flushed.ok) {
+        onToast({
+          type: 'warning',
+          message: 'Your previous run is still saving. Tap "Retry save" before starting another try.',
+        });
+        return;
+      }
+      if (flushed.recovered?.player?.completedAllTries) {
+        setView('home');
+        return;
+      }
+    }
+
     // Start full track immediately inside the tap handler (20s -> end, plays through loading screen too!)
     gameAudio.playMain(20);
     setLastResultMeta({ isNewHighScore: false, prevRank: gameState?.player?.rank || null });
@@ -184,6 +229,7 @@ export default function GameHub({ state, onExitHome, onToast }) {
       };
       if (!run.isPractice) {
         writePendingFinish(payload);
+        setUnsavedRun(payload);
       }
 
       const prevBest = Number(gameState?.player?.bestScore || 0);
@@ -193,6 +239,7 @@ export default function GameHub({ state, onExitHome, onToast }) {
       try {
         const res = await apiCall('game.finishRun', payload);
         writePendingFinish(null);
+        setUnsavedRun(null);
         const newScore = Number(res?.run?.score || 0);
         const isHigh = !run.isPractice && newScore > 0 && newScore > prevBest;
         setLastResultMeta({ isNewHighScore: isHigh, prevRank });
@@ -205,9 +252,21 @@ export default function GameHub({ state, onExitHome, onToast }) {
         }));
         setView(res.player.completedAllTries ? 'home' : 'after_run');
       } catch (err) {
+        // Keep exact local score visible on after_run with an explicit Retry save button
+        setActiveRun(null);
+        if (!run.isPractice) {
+          setLastRun({
+            runId: run.runId,
+            isPractice: false,
+            distance: stats.distance,
+            bottles: stats.bottles,
+            score: stats.distance + stats.bottles,
+            unsaved: true,
+          });
+        }
         onToast({
           type: 'warning',
-          message: `Connection issue — score kept locally, retrying on refresh. (${err.message})`,
+          message: `Connection hiccup — your score (${stats.distance + stats.bottles}) is saved on this device. Tap Retry save.`,
         });
         setView(run.isPractice ? 'setup' : 'after_run');
       } finally {
@@ -573,17 +632,40 @@ export default function GameHub({ state, onExitHome, onToast }) {
                   ? 'Ready for the real thing? Your 3 scored tries start now.'
                   : `Distance ${lastRun?.distance || 0} + Bottles ${lastRun?.bottles || 0} · Best: ${player.bestScore}`}
               </p>
-              <div className="mt-6 flex justify-center">
-                <button
-                  type="button"
-                  onClick={() => setView('setup')}
-                  disabled={!gameConfig.isOpen}
-                  className="btn-primary px-8"
-                >
-                  {lastRun?.isPractice
-                    ? 'Pick ride & start try 1'
-                    : `Try ${player.triesUsed + 1} of ${player.maxTries}`}
-                </button>
+              <div className="mt-6 flex flex-wrap justify-center gap-3">
+                {unsavedRun ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      const res = await flushPendingFinish();
+                      setBusy(false);
+                      if (res.ok && res.recovered?.player?.completedAllTries) {
+                        setView('home');
+                      } else if (!res.ok) {
+                        onToast({
+                          type: 'error',
+                          message: res.error?.message || 'Still could not reach server — try again.',
+                        });
+                      }
+                    }}
+                    className="btn-primary px-8"
+                  >
+                    {busy ? 'Saving…' : 'Retry save'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setView('setup')}
+                    disabled={!gameConfig.isOpen}
+                    className="btn-primary px-8"
+                  >
+                    {lastRun?.isPractice
+                      ? 'Pick ride & start try 1'
+                      : `Try ${player.triesUsed + 1} of ${player.maxTries}`}
+                  </button>
+                )}
               </div>
             </div>
 

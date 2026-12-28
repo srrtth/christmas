@@ -6,8 +6,9 @@ import { prefersReducedMotion, supportsWebGL } from '../utils/browser';
 import NoResponseModal from '../components/NoResponseModal';
 import FestiveEffects from '../components/FestiveEffects';
 import { gameAudio } from '../utils/gameAudio';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 
-const RsvpScene3D = React.lazy(() => import('../components/RsvpScene3D'));
+const RsvpScene3D = lazyWithRetry(() => import('../components/RsvpScene3D'));
 
 export default function RsvpJourney({
   state,

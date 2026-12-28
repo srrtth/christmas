@@ -2,8 +2,9 @@ import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react
 import { apiCall } from '../api/client';
 import LuxuryLoader from '../components/LuxuryLoader';
 import FestiveEffects from '../components/FestiveEffects';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 
-const DrinksScene3D = React.lazy(() => import('../components/DrinksScene3D'));
+const DrinksScene3D = lazyWithRetry(() => import('../components/DrinksScene3D'));
 const SNAKE_CLIPS = {
   s1: './audio/snake-s1.mp3',
   s23: './audio/snake-s23.mp3',
@@ -221,7 +222,17 @@ export default function DrinksCheck({ state, onExitHome, onStateUpdate, onToast 
   }, [step, ensureSnakeAudio, stopSnakeSounds]);
 
   useEffect(() => {
-    return () => stopSnakeSounds();
+    return () => {
+      stopSnakeSounds();
+      if (audioCtxRef.current) {
+        try {
+          audioCtxRef.current.close();
+        } catch {}
+        audioCtxRef.current = null;
+        lvl10GainRef.current = null;
+        lvl10BufferRef.current = null;
+      }
+    };
   }, [stopSnakeSounds]);
 
   const load = useCallback(async () => {

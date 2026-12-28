@@ -53,8 +53,12 @@ export default function WelcomeScreen({
     onPhotoUpdate?.(url, status);
   };
 
-  // Preload RSVP scene backdrops and lazy-load Three.js chunk while user is on Welcome
+  // Preload RSVP scene backdrops and lazy-load Three.js chunk only if guest still has RSVP steps left
   useEffect(() => {
+    if (isConfirmed) {
+      preloadImages([PARTY_CONTENT.welcome.image]);
+      return undefined;
+    }
     preloadImages([
       PARTY_CONTENT.welcome.image,
       PARTY_CONTENT.acts[1].backdrop,
@@ -64,9 +68,9 @@ export default function WelcomeScreen({
     ]);
     const idleTimer = window.setTimeout(() => {
       import('../components/RsvpScene3D').catch(() => {});
-    }, 350);
+    }, 500);
     return () => window.clearTimeout(idleTimer);
-  }, []);
+  }, [isConfirmed]);
 
   // Load small thumbnail with instant localStorage cache + lazy backfill for older photos
   useEffect(() => {

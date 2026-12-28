@@ -27,6 +27,10 @@ export default function RoadToPartyGame({
 }) {
   const canvasRef = useRef(null);
   const finishedRef = useRef(false);
+  const onCrashRef = useRef(onCrash);
+  const onFinishRef = useRef(onFinish);
+  onCrashRef.current = onCrash;
+  onFinishRef.current = onFinish;
   const [hud, setHud] = useState({ distance: 0, bottles: 0, score: 0, speedTier: 1 });
   const touchStartRef = useRef(null);
   const inputQueueRef = useRef(() => {});
@@ -806,7 +810,7 @@ export default function RoadToPartyGame({
       if (finishedRef.current) return;
       finishedRef.current = true;
       const finalDist = Math.max(0, Math.floor(distance));
-      onFinish?.({
+      onFinishRef.current?.({
         distance: finalDist,
         bottles,
         score: finalDist + bottles,
@@ -946,7 +950,7 @@ export default function RoadToPartyGame({
             crashTimer = 0.38;
             shakeMag = 10;
             flashAlpha = 0.55;
-            onCrash?.('pothole');
+            onCrashRef.current?.('pothole');
             const pp = project(playerDist, lanePos);
             spawnParticles(pp.x, pp.y, low ? 14 : 24, '#B1182B', 190, 95, 280);
             break;
@@ -957,7 +961,7 @@ export default function RoadToPartyGame({
             crashTimer = 0.38;
             shakeMag = 12;
             flashAlpha = 0.6;
-            onCrash?.('police');
+            onCrashRef.current?.('police');
             const pp = project(playerDist, lanePos);
             spawnParticles(pp.x, pp.y - 10, low ? 16 : 26, '#EF4444', 210, 100, 300);
             break;
@@ -1091,7 +1095,7 @@ export default function RoadToPartyGame({
       window.cancelAnimationFrame(rafId);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [ride, bottle, onCrash, onFinish]);
+  }, [ride, bottle]);
 
   function onTouchStart(e) {
     const t = e.touches?.[0];

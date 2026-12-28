@@ -1,6 +1,6 @@
 import { APP_CONFIG, isApiConfigured } from '../config/appConfig';
 
-const REQUEST_TIMEOUT_MS = 25000;
+const REQUEST_TIMEOUT_MS = 30000;
 const IDEMPOTENT_ACTIONS = new Set([
   'meta.time',
   'user.getState',
@@ -9,12 +9,18 @@ const IDEMPOTENT_ACTIONS = new Set([
   'rsvp.answerYes',
   'rsvp.answerNo',
   'rsvp.retryAct',
+  'rsvp.changeAnswer',
   'game.getState',
+  'game.savePreferences',
+  'game.startRun',
   'game.finishRun',
   'game.getLeaderboard',
   'game.getLeaderboardPhotos',
   'game.getAnnouncements',
+  'drinks.getState',
+  'drinks.save',
   'admin.getDashboard',
+  'admin.getDrinksOverview',
   'admin.getProjectorStats',
   'admin.getProjectorLeaderboard',
   'admin.getGameOverview',
@@ -94,7 +100,7 @@ export async function apiCall(action, payload = {}, options = {}) {
         ? getAdminToken()
         : getGuestToken();
 
-  const maxAttempts = IDEMPOTENT_ACTIONS.has(action) ? 3 : 2;
+  const maxAttempts = IDEMPOTENT_ACTIONS.has(action) ? 4 : 2;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const controller = new AbortController();
@@ -129,8 +135,8 @@ export async function apiCall(action, payload = {}, options = {}) {
         const shouldRetry =
           apiErr.code === 'LOCK_TIMEOUT' || (apiErr.retryable && IDEMPOTENT_ACTIONS.has(action));
         if (shouldRetry && attempt < maxAttempts) {
-          const jitter = Math.floor(Math.random() * 260);
-          await delay(280 * attempt + jitter);
+          const jitter = Math.floor(Math.random() * 360);
+          await delay(420 * attempt + jitter);
           continue;
         }
         throw apiErr;
@@ -142,8 +148,8 @@ export async function apiCall(action, payload = {}, options = {}) {
         const shouldRetry =
           err.code === 'LOCK_TIMEOUT' || (err.retryable && IDEMPOTENT_ACTIONS.has(action));
         if (shouldRetry && attempt < maxAttempts) {
-          const jitter = Math.floor(Math.random() * 260);
-          await delay(280 * attempt + jitter);
+          const jitter = Math.floor(Math.random() * 360);
+          await delay(420 * attempt + jitter);
           continue;
         }
         throw err;
@@ -157,7 +163,7 @@ export async function apiCall(action, payload = {}, options = {}) {
         true
       );
       if (IDEMPOTENT_ACTIONS.has(action) && attempt < maxAttempts) {
-        await delay(350 * attempt + Math.floor(Math.random() * 220));
+        await delay(500 * attempt + Math.floor(Math.random() * 320));
         continue;
       }
       throw wrapped;

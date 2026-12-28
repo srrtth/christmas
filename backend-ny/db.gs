@@ -6,7 +6,11 @@
  */
 
 var Db = (function () {
-  var LOCK_TIMEOUT_MS = 15000;
+  var LOCK_TIMEOUT_MS = 20000;
+  var DB_SNAP_PREFIX = 'ny_db_snap_v1_';
+  var DB_SNAP_MAX_CHUNKS = 3;
+  var DB_SNAP_CHUNK_SIZE = 85000;
+  var DB_SNAP_TTL_SEC = 6;
   var DEFAULT_CONFIG = {
     noEmailSubject: 'You said no?!',
     appName: 'Sree Eshwara Nilayam — New Year 2027',
@@ -136,6 +140,86 @@ var Db = (function () {
     }
   }
 
+  function invalidateDbSnapshot() {
+    try {
+      var cache = CacheService.getScriptCache();
+      var keys = [DB_SNAP_PREFIX + 'meta'];
+      for (var i = 0; i < DB_SNAP_MAX_CHUNKS; i++) {
+        keys.push(DB_SNAP_PREFIX + i);
+      }
+      if (typeof cache.removeAll === 'function') {
+        cache.removeAll(keys);
+      } else {
+        for (var j = 0; j < keys.length; j++) cache.remove(keys[j]);
+      }
+    } catch (e) {}
+  }
+
+  function readCached(maxAgeSec) {
+    var cache = null;
+    try {
+      cache = CacheService.getScriptCache();
+      var metaRaw = cache.get(DB_SNAP_PREFIX + 'meta');
+      if (metaRaw) {
+        var meta = JSON.parse(metaRaw);
+        if (meta && meta.chunks >= 1 && meta.chunks <= DB_SNAP_MAX_CHUNKS) {
+          var chunkKeys = [];
+          for (var i = 0; i < meta.chunks; i++) chunkKeys.push(DB_SNAP_PREFIX + i);
+          var joined = '';
+          var complete = true;
+          if (typeof cache.getAll === 'function') {
+            var map = cache.getAll(chunkKeys);
+            for (var k = 0; k < chunkKeys.length; k++) {
+              if (typeof map[chunkKeys[k]] !== 'string') {
+                complete = false;
+                break;
+              }
+              joined += map[chunkKeys[k]];
+            }
+          } else {
+            for (var c = 0; c < chunkKeys.length; c++) {
+              var part = cache.get(chunkKeys[c]);
+              if (typeof part !== 'string') {
+                complete = false;
+                break;
+              }
+              joined += part;
+            }
+          }
+          if (complete && joined) {
+            return normalizeDb(JSON.parse(joined));
+          }
+        }
+      }
+    } catch (e) {}
+
+    var db = read();
+    if (cache) {
+      try {
+        var serialized = JSON.stringify(db);
+        var numChunks = Math.ceil(serialized.length / DB_SNAP_CHUNK_SIZE);
+        if (numChunks >= 1 && numChunks <= DB_SNAP_MAX_CHUNKS) {
+          var ttl = typeof maxAgeSec === 'number' && maxAgeSec > 0 ? maxAgeSec : DB_SNAP_TTL_SEC;
+          var entries = {};
+          for (var idx = 0; idx < numChunks; idx++) {
+            entries[DB_SNAP_PREFIX + idx] = serialized.slice(
+              idx * DB_SNAP_CHUNK_SIZE,
+              (idx + 1) * DB_SNAP_CHUNK_SIZE
+            );
+          }
+          entries[DB_SNAP_PREFIX + 'meta'] = JSON.stringify({ chunks: numChunks });
+          if (typeof cache.putAll === 'function') {
+            cache.putAll(entries, ttl);
+          } else {
+            var eKeys = Object.keys(entries);
+            for (var p = 0; p < eKeys.length; p++) cache.put(eKeys[p], entries[eKeys[p]], ttl);
+          }
+        }
+      } catch (e) {}
+    }
+    return db;
+  }
+
   function withLock(callback) {
     var lock = LockService.getScriptLock();
     var acquired = false;
@@ -155,6 +239,7 @@ var Db = (function () {
       var db = read(file);
       var result = callback(db);
       file.setContent(JSON.stringify(db));
+      invalidateDbSnapshot();
       return result;
     } finally {
       if (acquired) {
@@ -311,6 +396,86 @@ var Db = (function () {
     }
   }
 
+  /**
+   * Batch-reads photo thumbnails using a single CacheService.getAll() RPC and only hits
+   * Drive for cache misses. Dramatically cuts latency on leaderboard/projector loads.
+   */
+  function readPhotoDataUrlsBatch(entries) {
+    var result = {};
+    if (!Array.isArray(entries) || !entries.length) {
+      return result;
+    }
+    var keys = [];
+    var entryByKey = {};
+    for (var i = 0; i < entries.length; i++) {
+      var item = entries[i];
+      if (!item || !item.userId || !item.fileId) continue;
+      var k = 'ny_img_' + String(item.fileId).slice(0, 48);
+      if (!entryByKey[k]) {
+        keys.push(k);
+        entryByKey[k] = [];
+      }
+      entryByKey[k].push(item);
+    }
+
+    var cache = null;
+    var cachedMap = {};
+    try {
+      cache = CacheService.getScriptCache();
+      if (typeof cache.getAll === 'function') {
+        cachedMap = cache.getAll(keys) || {};
+      } else {
+        for (var c = 0; c < keys.length; c++) {
+          var v = cache.get(keys[c]);
+          if (v) cachedMap[keys[c]] = v;
+        }
+      }
+    } catch (e) {}
+
+    var toCache = {};
+    for (var j = 0; j < keys.length; j++) {
+      var key = keys[j];
+      var targets = entryByKey[key];
+      var dataUrl = cachedMap[key] || null;
+      if (!dataUrl) {
+        try {
+          var ref = targets[0];
+          var file = DriveApp.getFileById(ref.fileId);
+          var blob = file.getBlob();
+          var b64 = Utilities.base64Encode(blob.getBytes());
+          var resolvedMime = ref.mimeType || blob.getContentType() || 'image/jpeg';
+          dataUrl = 'data:' + resolvedMime + ';base64,' + b64;
+          if (dataUrl.length <= 90000) {
+            toCache[key] = dataUrl;
+          }
+        } catch (err) {
+          logError('db.readPhotoBatch_failed', { fileId: targets[0].fileId, message: String(err) });
+          dataUrl = null;
+        }
+      }
+      if (dataUrl) {
+        for (var t = 0; t < targets.length; t++) {
+          result[targets[t].userId] = dataUrl;
+        }
+      }
+    }
+
+    var writeKeys = Object.keys(toCache);
+    if (cache && writeKeys.length > 0) {
+      try {
+        if (typeof cache.putAll === 'function') {
+          cache.putAll(toCache, 21600);
+        } else {
+          for (var w = 0; w < writeKeys.length; w++) {
+            cache.put(writeKeys[w], toCache[writeKeys[w]], 21600);
+          }
+        }
+      } catch (e) {}
+    }
+
+    return result;
+  }
+
   function trashPhotoFile(fileId) {
     if (!fileId) {
       return;
@@ -396,12 +561,15 @@ var Db = (function () {
     invalidateConfigCache: invalidateConfigCache,
     normalizeDb: normalizeDb,
     read: read,
+    readCached: readCached,
+    invalidateDbSnapshot: invalidateDbSnapshot,
     withLock: withLock,
     withCacheLock: withCacheLock,
     savePhotoFile: savePhotoFile,
     inspectPhotosFolder: inspectPhotosFolder,
     inspectFileById: inspectFileById,
     readPhotoDataUrl: readPhotoDataUrl,
+    readPhotoDataUrlsBatch: readPhotoDataUrlsBatch,
     trashPhotoFile: trashPhotoFile,
     logError: logError,
     logInfo: logInfo,
@@ -472,7 +640,19 @@ function resetNewYearDb(trashPhotos) {
   }
 
   try {
-    CacheService.getScriptCache().removeAll(['ny_meta_cfg_v1', 'ny_lb_cache_v1', 'ny_ann_cache_v1']);
+    CacheService.getScriptCache().removeAll([
+      'ny_meta_cfg_v1',
+      'ny_lb_cache_v1',
+      'ny_ann_cache_v1',
+      'ny_db_snap_v1_meta',
+      'ny_db_snap_v1_0',
+      'ny_db_snap_v1_1',
+      'ny_db_snap_v1_2',
+      'ny_gdb_snap_v1_meta',
+      'ny_gdb_snap_v1_0',
+      'ny_gdb_snap_v1_1',
+      'ny_gdb_snap_v1_2',
+    ]);
   } catch (e) {}
 
   Db.logInfo('db.reset_complete', summary);

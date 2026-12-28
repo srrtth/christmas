@@ -13,8 +13,9 @@ import ProjectorView from './screens/ProjectorView';
 import GameHub from './screens/GameHub';
 import ErrorBoundary from './components/ErrorBoundary';
 import LuxuryLoader from './components/LuxuryLoader';
+import { lazyWithRetry } from './utils/lazyWithRetry';
 
-const DrinksCheck = React.lazy(() => import('./screens/DrinksCheck'));
+const DrinksCheck = lazyWithRetry(() => import('./screens/DrinksCheck'));
 const INTENDED_ROUTE_KEY = 'ny_party_intended_route';
 
 export default function App() {
@@ -55,9 +56,9 @@ export default function App() {
     return () => window.removeEventListener('hashchange', handleHash);
   }, []);
 
-  // Fetch server time once on boot so login screen countdown uses IST server clock
+  // Fetch server time only when logged out; logged-in `user.getState` already includes `config.serverNowIso`
   useEffect(() => {
-    if (!isApiConfigured()) return;
+    if (!isApiConfigured() || getGuestToken()) return;
     apiCall('meta.time', {}, { token: '' })
       .then((t) => {
         if (t?.serverNowIso) {

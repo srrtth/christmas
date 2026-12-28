@@ -172,6 +172,21 @@ function createNyHarness(options = {}) {
         get: (k) => (cacheStore.has(k) ? cacheStore.get(k) : null),
         put: (k, v) => cacheStore.set(k, String(v)),
         remove: (k) => cacheStore.delete(k),
+        getAll: (keys) => {
+          const out = {};
+          for (const k of keys) {
+            if (cacheStore.has(k)) out[k] = cacheStore.get(k);
+          }
+          return out;
+        },
+        putAll: (map) => {
+          for (const [k, v] of Object.entries(map)) {
+            cacheStore.set(k, String(v));
+          }
+        },
+        removeAll: (keys) => {
+          for (const k of keys) cacheStore.delete(k);
+        },
       }),
     },
     PropertiesService: {
@@ -1167,3 +1182,133 @@ test('drinks check: underage fallback, 1-record upsert, validation, cutoff lock,
   assert.equal(blast2.data.queuedCount, 0);
   assert.equal(h.sentEmails.length, 1);
 });
+
+test('17. Game pendingRuns recovers delayed finishRun even after a newer startRun, rejects forged IDs', () => {
+  const h = createNyHarness();
+  const u = registerCompleteGuest(h, {
+    username: 'retry_runner',
+    phone: '9755555551',
+    email: 'retryrunner@example.com',
+    pin: '2027',
+  });
+  h.call('rsvp.startOrResume', {}, u.token);
+  h.call('rsvp.answerYes', { act: 1 }, u.token);
+  h.call('rsvp.answerYes', { act: 2 }, u.token);
+  h.call('rsvp.answerYes', { act: 3 }, u.token);
+
+  assert.equal(
+    h.call('game.savePreferences', { food: 'veg', allergies: { none: true } }, u.token).ok,
+    true
+  );
+
+  // Start run 1 (dropped response simulation), then start run 2 before run 1 finishes
+  const r1 = h.call('game.startRun', { ride: 'cab', bottle: 'water', isPractice: false }, u.token);
+  assert.equal(r1.ok, true);
+  const run1Id = r1.data.run.runId;
+
+  const r2 = h.call('game.startRun', { ride: 'bike', bottle: 'alcohol', isPractice: false }, u.token);
+  assert.equal(r2.ok, true);
+  const run2Id = r2.data.run.runId;
+  assert.notEqual(run1Id, run2Id);
+
+  // Delayed finish for run 1 MUST STILL SUCCEED via pendingRuns!
+  const f1 = h.call(
+    'game.finishRun',
+    { runId: run1Id, distance: 42, bottles: 4, hitObstacle: 'pothole' },
+    u.token
+  );
+  assert.equal(f1.ok, true);
+  assert.equal(f1.data.run.score, 46);
+  assert.equal(f1.data.player.triesUsed, 1);
+
+  // Forged runId MUST still be rejected
+  const forged = h.call(
+    'game.finishRun',
+    { runId: 'run_forged_999', distance: 10, bottles: 1, hitObstacle: 'police' },
+    u.token
+  );
+  assert.equal(forged.ok, false);
+  assert.equal(forged.error.code, 'RUN_NOT_FOUND');
+
+  // Finishing run 2 works normally and increments triesUsed to 2
+  const f2 = h.call(
+    'game.finishRun',
+    { runId: run2Id, distance: 55, bottles: 5, hitObstacle: 'police' },
+    u.token
+  );
+  assert.equal(f2.ok, true);
+  assert.equal(f2.data.player.triesUsed, 2);
+  assert.equal(f2.data.player.bestScore, 60);
+
+  // Re-sending run 1 is idempotent and does NOT double-count tries
+  const dup = h.call(
+    'game.finishRun',
+    { runId: run1Id, distance: 42, bottles: 4, hitObstacle: 'pothole' },
+    u.token
+  );
+  assert.equal(dup.ok, true);
+  assert.equal(dup.data.duplicate, true);
+  assert.equal(dup.data.player.triesUsed, 2);
+});
+
+test('18. Snapshot cache invalidates immediately on logout and mutating RSVP/drinks writes', () => {
+  const h = createNyHarness();
+  const u = registerCompleteGuest(h, {
+    username: 'cache_user',
+    phone: '9755555552',
+    email: 'cacheuser@example.com',
+    pin: '2027',
+  });
+
+  // Prime snapshot cache
+  const s1 = h.call('user.getState', {}, u.token);
+  assert.equal(s1.ok, true);
+  assert.equal(s1.data.rsvp.status, 'not_started');
+
+  // Mutate RSVP -> cache must invalidate immediately
+  assert.equal(h.call('rsvp.startOrResume', {}, u.token).ok, true);
+  const s2 = h.call('user.getState', {}, u.token);
+  assert.equal(s2.ok, true);
+  assert.equal(s2.data.rsvp.status, 'in_progress');
+
+  // Logout -> revoked token must immediately fail on cached read
+  assert.equal(h.call('auth.logout', {}, u.token).ok, true);
+  const s3 = h.call('user.getState', {}, u.token);
+  assert.equal(s3.ok, false);
+  assert.equal(s3.error.code, 'UNAUTHORIZED');
+});
+
+test('19. Batch leaderboard photos returns cached thumbnails for multiple users in one call', () => {
+  const h = createNyHarness();
+  const u1 = registerCompleteGuest(h, {
+    username: 'batch_one',
+    phone: '9755555553',
+    email: 'batch1@example.com',
+    pin: '2027',
+  });
+  const u2 = registerCompleteGuest(h, {
+    username: 'batch_two',
+    phone: '9755555554',
+    email: 'batch2@example.com',
+    pin: '2027',
+  });
+
+  const resp1 = h.call(
+    'game.getLeaderboardPhotos',
+    { userIds: [u1.state.me.id, u2.state.me.id] },
+    u1.token
+  );
+  assert.equal(resp1.ok, true);
+  assert.ok(resp1.data.photos[u1.state.me.id].startsWith('data:image/'));
+  assert.ok(resp1.data.photos[u2.state.me.id].startsWith('data:image/'));
+
+  // Repeat hits cache cleanly
+  const resp2 = h.call(
+    'game.getLeaderboardPhotos',
+    { userIds: [u1.state.me.id, u2.state.me.id] },
+    u2.token
+  );
+  assert.equal(resp2.ok, true);
+  assert.equal(resp2.data.photos[u1.state.me.id], resp1.data.photos[u1.state.me.id]);
+});
+
