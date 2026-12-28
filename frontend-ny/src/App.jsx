@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Sparkles } from 'lucide-react';
 import { apiCall, getGuestToken, setGuestToken } from './api/client';
 import { APP_CONFIG, isApiConfigured } from './config/appConfig';
 import { PARTY_CONTENT } from './config/partyContent';
@@ -13,6 +12,7 @@ import AdminConsole from './screens/AdminConsole';
 import ProjectorView from './screens/ProjectorView';
 import GameHub from './screens/GameHub';
 import ErrorBoundary from './components/ErrorBoundary';
+import LuxuryLoader from './components/LuxuryLoader';
 
 export default function App() {
   const [route, setRoute] = useState(() => window.location.hash || '#/');
@@ -174,7 +174,7 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-    <div className="relative min-h-screen overflow-x-clip">
+    <div className="relative min-h-screen overflow-x-clip bg-bottle text-white">
       <Toast toast={toast} onDismiss={() => setToast(null)} />
 
       {iab.isInApp && !safariDismissed && !isAdmin && !isProjector && (
@@ -183,9 +183,8 @@ export default function App() {
 
       {!isApiConfigured() && !isAdmin && !isProjector && (
         <div className="mx-auto mt-3 max-w-md px-4">
-          <div className="rounded-2xl border border-red-400/50 bg-festiveRed/20 px-4 py-3 text-xs text-white">
-            Set <code className="font-mono">VITE_API_URL</code> in{' '}
-            <code className="font-mono">frontend-ny/.env.local</code>.
+          <div className="border-l-2 border-crimson bg-bottleDark px-4 py-3 text-xs text-white">
+            Set <code>VITE_API_URL</code> in <code>frontend-ny/.env.local</code>.
           </div>
         </div>
       )}
@@ -199,12 +198,7 @@ export default function App() {
           onToast={showToast}
         />
       ) : booting ? (
-        <div className="flex min-h-screen flex-col items-center justify-center gap-3 px-4">
-          <Sparkles className="h-10 w-10 animate-float-slow text-mint" />
-          <p className="font-mono text-xs uppercase tracking-[0.2em] text-white/70">
-            Loading…
-          </p>
-        </div>
+        <LuxuryLoader fullScreen size="lg" label="Loading app" />
       ) : !appState ? (
         <AuthGate
           serverNowIso={serverTime.serverNowIso}

@@ -1,5 +1,4 @@
 import React from 'react';
-import { RefreshCw } from 'lucide-react';
 
 export default class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -23,16 +22,16 @@ export default class ErrorBoundary extends React.Component {
       return this.props.children;
     }
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-evergreen px-6 text-center text-white">
-        <div className="glass max-w-sm space-y-4 rounded-[28px] p-6">
-          <h1 className="font-display text-2xl font-extrabold text-white">Oops, quick glitch</h1>
-          <p className="text-sm text-white/75">{this.state.message}</p>
+      <div className="flex min-h-screen flex-col items-center justify-center bg-bottle px-6 text-center text-white">
+        <div className="w-full max-w-sm border-y border-white/25 py-8">
+          <p className="text-xs font-light text-white/70">Something went wrong</p>
+          <h1 className="mt-2 font-display text-3xl font-normal text-white">Quick glitch</h1>
+          <p className="mt-3 text-sm font-light text-white/80">{this.state.message}</p>
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="btn-green w-full"
+            className="btn-primary mt-6 w-full"
           >
-            <RefreshCw className="h-4 w-4" />
             Reload app
           </button>
         </div>

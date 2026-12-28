@@ -1,17 +1,24 @@
 import React, { useRef, useState } from 'react';
-import { Camera, CheckCircle2, Image as ImageIcon, RefreshCw, ShieldCheck } from 'lucide-react';
 import { processGuestPhoto } from '../utils/photo';
 
 function formatKb(bytes) {
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
-export default function PhotoUploader({ onUpload, busy, initialLabel = 'Finish signup', onToast }) {
+export default function PhotoUploader({
+  onUpload,
+  busy,
+  initialLabel = 'Save photo and enter',
+  onToast,
+  tone = 'light', // 'light' (inside #F4F6F3 panel) | 'dark'
+}) {
   const cameraInputRef = useRef(null);
   const galleryInputRef = useRef(null);
   const [processing, setProcessing] = useState(false);
   const [preview, setPreview] = useState(null);
   const [error, setError] = useState('');
+
+  const isLight = tone === 'light';
 
   async function handleFileSelected(event) {
     const file = event.target.files?.[0];
@@ -42,7 +49,7 @@ export default function PhotoUploader({ onUpload, busy, initialLabel = 'Finish s
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <input
         ref={cameraInputRef}
         type="file"
@@ -59,72 +66,92 @@ export default function PhotoUploader({ onUpload, busy, initialLabel = 'Finish s
         onChange={handleFileSelected}
       />
 
-      <div className="flex flex-col items-center gap-3 rounded-3xl border border-dashed border-white/25 bg-black/35 p-5 text-center">
+      <div
+        className={`flex flex-col items-center gap-4 border px-5 py-6 text-center ${
+          isLight
+            ? 'border-bottle/20 bg-ivoryTint text-bottle'
+            : 'border-white/25 bg-bottleDark text-white'
+        }`}
+        style={{ borderRadius: '2px' }}
+      >
         {preview ? (
-          <div className="relative">
-            <img
-              src={preview.dataUrl}
-              alt="Preview"
-              className="h-32 w-32 rounded-full border-2 border-mint object-cover shadow-glowGreen"
-            />
-            <span className="absolute bottom-1 right-1 rounded-full bg-evergreen p-1 text-mint">
-              <CheckCircle2 className="h-5 w-5" />
-            </span>
-          </div>
+          <img
+            src={preview.dataUrl}
+            alt="Preview"
+            className="h-32 w-32 border border-emeraldLux object-cover"
+            style={{ borderRadius: '2px' }}
+          />
         ) : (
-          <div className="flex h-24 w-24 items-center justify-center rounded-full border border-white/20 bg-white/10 text-white/60">
-            <Camera className="h-9 w-9" />
+          <div
+            className={`flex h-28 w-28 items-center justify-center border text-xs font-light ${
+              isLight
+                ? 'border-bottle/20 text-bottle/50'
+                : 'border-white/20 text-white/55'
+            }`}
+            style={{ borderRadius: '2px' }}
+          >
+            Portrait
           </div>
         )}
 
         {preview ? (
-          <div className="space-y-1 text-xs text-white/80">
-            <div className="font-mono text-mint">
-              {preview.width}×{preview.height} • {formatKb(preview.sizeBytes)}
+          <div className={`space-y-1 text-xs ${isLight ? 'text-bottle/75' : 'text-white/80'}`}>
+            <div className="font-medium text-emeraldLux">
+              {preview.width} × {preview.height} · {formatKb(preview.sizeBytes)}
             </div>
-            <div className="flex items-center justify-center gap-1 text-[11px] text-white/60">
-              <ShieldCheck className="h-3.5 w-3.5 text-mint" />
-              Compressed &amp; location stripped
-              {preview.wasHeic ? ' • HEIC converted' : ''}
+            <div className={`font-light ${isLight ? 'text-bottle/60' : 'text-white/60'}`}>
+              Compressed and location stripped
+              {preview.wasHeic ? ' · HEIC converted' : ''}
             </div>
           </div>
         ) : (
-          <p className="max-w-xs text-xs text-white/75">
-            Take a selfie or pick one from your gallery. iPhone HEIC works automatically.
+          <p className={`max-w-xs text-xs font-light leading-relaxed ${isLight ? 'text-bottle/70' : 'text-white/75'}`}>
+            Take a selfie or pick one from your gallery. iPhone HEIC converts automatically.
           </p>
         )}
 
-        <div className="grid w-full grid-cols-2 gap-2.5 pt-1">
+        <div className="grid w-full grid-cols-2 gap-3 pt-1">
           <button
             type="button"
             disabled={processing || busy}
             onClick={() => cameraInputRef.current?.click()}
-            className="btn-ghost py-2.5 text-xs"
+            className={`py-2.5 text-sm font-normal transition-colors disabled:opacity-45 ${
+              isLight
+                ? 'border border-bottle/30 text-bottle hover:border-bottle'
+                : 'border border-white/35 text-white hover:border-white'
+            }`}
+            style={{ borderRadius: '2px' }}
           >
-            <Camera className="h-4 w-4 text-mint" />
             Camera
           </button>
           <button
             type="button"
             disabled={processing || busy}
             onClick={() => galleryInputRef.current?.click()}
-            className="btn-ghost py-2.5 text-xs"
+            className={`py-2.5 text-sm font-normal transition-colors disabled:opacity-45 ${
+              isLight
+                ? 'border border-bottle/30 text-bottle hover:border-bottle'
+                : 'border border-white/35 text-white hover:border-white'
+            }`}
+            style={{ borderRadius: '2px' }}
           >
-            <ImageIcon className="h-4 w-4 text-red-300" />
             Gallery
           </button>
         </div>
       </div>
 
       {processing && (
-        <div className="flex items-center justify-center gap-2 text-xs text-mint">
-          <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+        <p className={`text-center text-xs ${isLight ? 'text-emeraldLux' : 'text-white/80'}`}>
           Compressing photo…
-        </div>
+        </p>
       )}
 
       {error && (
-        <div className="rounded-2xl border border-red-400/50 bg-festiveRed/20 px-3.5 py-2.5 text-xs text-white">
+        <div
+          className={`border-l-2 border-crimson px-3 py-2 text-xs ${
+            isLight ? 'bg-crimson/10 text-bottle' : 'bg-crimson/20 text-white'
+          }`}
+        >
           {error}
         </div>
       )}
@@ -133,16 +160,9 @@ export default function PhotoUploader({ onUpload, busy, initialLabel = 'Finish s
         type="button"
         disabled={!preview || processing || busy}
         onClick={handleSubmit}
-        className="btn-green w-full"
+        className="btn-primary w-full"
       >
-        {busy ? (
-          <>
-            <RefreshCw className="h-4 w-4 animate-spin" />
-            Uploading…
-          </>
-        ) : (
-          initialLabel
-        )}
+        {busy ? 'Uploading…' : initialLabel}
       </button>
     </div>
   );

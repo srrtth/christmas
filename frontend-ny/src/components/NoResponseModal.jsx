@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import { Languages, Mail, Sparkles } from 'lucide-react';
 import { PARTY_CONTENT } from '../config/partyContent';
 
 export default function NoResponseModal({
@@ -25,40 +24,40 @@ export default function NoResponseModal({
           : copy.emailFailedNote;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-bottleDark/90 p-5">
       <div
         role="dialog"
         aria-modal="true"
-        className={`animate-pop-in w-full max-w-sm rounded-[28px] border p-5 ${actConfig.theme.popupClass}`}
+        className="w-full max-w-sm border border-white/25 bg-bottle p-6 text-white"
+        style={{ borderRadius: '2px' }}
       >
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-white/65">
-            {actConfig.title}
-          </span>
+        <div className="mb-5 flex items-center justify-between border-b border-white/20 pb-3">
+          <span className="text-xs font-light text-white/70">{actConfig.title}</span>
           <button
             type="button"
             onClick={() => setShowTranslate((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-xs font-semibold text-white transition active:scale-95 hover:bg-white/20"
+            className="border-b border-white/40 pb-0.5 text-xs text-white hover:border-white"
           >
-            <Languages className="h-3.5 w-3.5" />
             {copy.translateButtonLabel}
           </button>
         </div>
 
         {!showSarathReply ? (
-          <div className="space-y-4">
-            <h2 className="font-display text-3xl font-extrabold leading-tight text-white">
+          <div className="space-y-5">
+            <h2 className="font-display text-3xl font-normal leading-tight text-white">
               {copy.exactMessage}
             </h2>
 
             {showTranslate && (
-              <div className="space-y-2 rounded-2xl border border-white/20 bg-black/45 p-3">
-                <div className="flex gap-2">
+              <div className="space-y-3 border-t border-white/15 pt-4">
+                <div className="flex gap-5 border-b border-white/15 pb-2 text-xs">
                   <button
                     type="button"
                     onClick={() => setSelectedLang('en')}
-                    className={`rounded-xl px-3 py-1 text-xs font-bold transition ${
-                      selectedLang === 'en' ? 'bg-white text-evergreen' : 'bg-white/10 text-white/80'
+                    className={`-mb-[9px] pb-2 ${
+                      selectedLang === 'en'
+                        ? 'border-b-2 border-crimson font-medium text-white'
+                        : 'text-white/60 hover:text-white'
                     }`}
                   >
                     English
@@ -66,49 +65,48 @@ export default function NoResponseModal({
                   <button
                     type="button"
                     onClick={() => setSelectedLang('hi')}
-                    className={`rounded-xl px-3 py-1 text-xs font-bold transition ${
-                      selectedLang === 'hi' ? 'bg-white text-evergreen' : 'bg-white/10 text-white/80'
+                    className={`-mb-[9px] pb-2 ${
+                      selectedLang === 'hi'
+                        ? 'border-b-2 border-crimson font-medium text-white'
+                        : 'text-white/60 hover:text-white'
                     }`}
                   >
                     Hindi
                   </button>
                 </div>
-                <p className="text-sm leading-relaxed text-white">
+                <p className="text-sm font-light leading-relaxed text-white/90">
                   {copy.translations[selectedLang]}
                 </p>
               </div>
             )}
 
-            <div className="flex items-center gap-2 rounded-xl border border-white/15 bg-black/35 px-3 py-2 text-[11px] text-white/80">
-              <Mail className="h-3.5 w-3.5 shrink-0 text-mint" />
-              <span>{emailNote}</span>
-            </div>
+            <p className="border-l-2 border-emeraldLux pl-3 text-xs font-light text-white/75">
+              {emailNote}
+            </p>
 
-            {/* Smaller red Retry/Sorry button */}
+            {/* Small red Retry/Sorry button */}
             <div className="flex justify-center pt-1">
               <button
                 type="button"
                 onClick={() => setShowSarathReply(true)}
-                className="rounded-xl bg-festiveRed px-4 py-2 text-xs font-bold text-white shadow-glowRed transition-transform duration-75 hover:bg-red-500 active:scale-95"
+                className="bg-crimson px-4 py-2 text-xs font-medium text-white transition-opacity hover:opacity-90"
+                style={{ borderRadius: '2px' }}
               >
                 {copy.apologyButton}
               </button>
             </div>
           </div>
         ) : (
-          <div className="space-y-4">
-            <div className="flex items-center gap-1.5 text-sm font-bold text-mint">
-              <Sparkles className="h-4 w-4 shrink-0" />
-              {copy.sarathReplyHeading}
-            </div>
-            <blockquote className="rounded-2xl border border-white/25 bg-black/45 p-4 font-display text-base leading-relaxed text-white">
+          <div className="space-y-5">
+            <p className="text-sm font-medium text-white">{copy.sarathReplyHeading}</p>
+            <blockquote className="border-l-2 border-emeraldLux pl-4 font-display text-lg font-normal italic leading-relaxed text-white">
               “{copy.sarathReply}”
             </blockquote>
             <button
               type="button"
               disabled={busy}
               onClick={onApologizeRestart}
-              className="btn-green w-full py-3 text-sm"
+              className="btn-secondary w-full py-3 text-sm"
             >
               {copy.continueButton}
             </button>

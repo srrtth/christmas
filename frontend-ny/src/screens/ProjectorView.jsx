@@ -1,12 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Maximize2, Pause, Play, RefreshCw, Sparkles } from 'lucide-react';
 import { apiCall } from '../api/client';
 import NewYearCountdown from '../components/NewYearCountdown';
 import FestiveEffects from '../components/FestiveEffects';
 import Leaderboard from '../components/Leaderboard';
 
 /**
- * Full-screen live projector view: HUGE New Year 2027 countdown + live headcount.
+ * Full-screen live projector view: monumental Bodoni Moda countdown + live headcount.
  * Uses `admin.getProjectorStats`, which strictly strips ALL phone numbers and emails server-side.
  */
 export default function ProjectorView({ onBack, onToast }) {
@@ -54,33 +53,33 @@ export default function ProjectorView({ onBack, onToast }) {
   const maxFunnel = Math.max(1, stats?.actFunnel?.[1] || 1);
 
   return (
-    <div className="relative min-h-screen bg-evergreen px-6 py-6 text-white safe-top safe-bottom md:px-12 md:py-10">
-      <FestiveEffects mode={isNewYear ? 'finale' : 'start'} />
+    <div className="relative min-h-screen overflow-x-clip bg-bottle px-6 py-6 text-white safe-top safe-bottom md:px-14 md:py-10">
+      <FestiveEffects mode={isNewYear || mode === 'leaderboard' ? 'barrage' : 'rich'} />
 
-      <div className="relative z-10 mx-auto max-w-6xl space-y-6 md:space-y-8">
+      <div className="relative z-10 mx-auto max-w-6xl space-y-8 md:space-y-10">
         {/* Top bar */}
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <button type="button" onClick={onBack} className="btn-ghost px-3 py-2 text-xs">
-              <ArrowLeft className="h-4 w-4" />
+        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/20 pb-5">
+          <div className="flex items-baseline gap-6">
+            <button
+              type="button"
+              onClick={onBack}
+              className="border-b border-white/40 pb-0.5 text-sm font-light text-white hover:border-white"
+            >
               Back
             </button>
             <div>
-              <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-[0.18em] text-mint">
-                <Sparkles className="h-4 w-4" />
-                Live headcount
-              </div>
-              <h1 className="font-display text-2xl font-extrabold text-white md:text-4xl">
+              <p className="text-xs font-light text-white/70">Live headcount</p>
+              <h1 className="font-display text-3xl font-normal text-white md:text-5xl">
                 {stats?.appName || 'New Year 2027'}
               </h1>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
               onClick={() => setMode((m) => (m === 'headcount' ? 'leaderboard' : 'headcount'))}
-              className="btn-green px-3 py-2 text-xs"
+              className="btn-primary px-4 py-2 text-xs"
             >
               {mode === 'headcount' ? 'Leaderboard' : 'Headcount'}
             </button>
@@ -89,7 +88,6 @@ export default function ProjectorView({ onBack, onToast }) {
               onClick={() => setPaused((p) => !p)}
               className="btn-ghost px-3 py-2 text-xs"
             >
-              {paused ? <Play className="h-4 w-4 text-mint" /> : <Pause className="h-4 w-4 text-white" />}
               {paused ? 'Resume' : 'Live'}
             </button>
             <button
@@ -97,22 +95,20 @@ export default function ProjectorView({ onBack, onToast }) {
               onClick={loadStats}
               disabled={loading}
               className="btn-ghost px-3 py-2 text-xs"
-              aria-label="Refresh"
             >
-              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+              {loading ? '…' : 'Refresh'}
             </button>
             <button
               type="button"
               onClick={toggleFullscreen}
               className="btn-ghost px-3 py-2 text-xs"
-              aria-label="Fullscreen"
             >
-              <Maximize2 className="h-4 w-4" />
+              Fullscreen
             </button>
           </div>
-        </div>
+        </header>
 
-        {/* BIG Projector Countdown to Jan 1, 2027 00:00 IST */}
+        {/* Monumental Countdown to Jan 1, 2027 00:00 IST */}
         <NewYearCountdown
           serverNowIso={stats?.serverNowIso}
           targetIso={stats?.countdownTargetIso}
@@ -121,96 +117,94 @@ export default function ProjectorView({ onBack, onToast }) {
         />
 
         {mode === 'leaderboard' ? (
-          <div className="glass rounded-[32px] p-6 md:p-8">
+          <section className="pt-2">
             <Leaderboard
               rows={lbData.leaderboard || []}
               frozen={Boolean(lbData.leaderboardFrozen)}
               projector
               scope="admin"
             />
-          </div>
+          </section>
         ) : (
           <>
-        {/* KPI cards */}
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-4 md:gap-6">
-          {[
-            { label: 'Coming', value: stats?.confirmed ?? '—', tone: 'border-green-400/50 bg-festiveGreen/20 text-mint' },
-            { label: 'Not answered', value: stats?.unanswered ?? '—', tone: 'border-white/30 bg-white/10 text-white' },
-            { label: 'Said No', value: stats?.declined ?? '—', tone: 'border-red-400/50 bg-festiveRed/20 text-red-300' },
-            { label: 'Signed up', value: stats?.registeredComplete ?? '—', tone: 'border-white/25 bg-pine/80 text-white' },
-          ].map((kpi) => (
-            <div
-              key={kpi.label}
-              className={`rounded-[32px] border p-6 text-center backdrop-blur-lg md:p-8 ${kpi.tone}`}
-            >
-              <div className="font-mono text-5xl font-extrabold tracking-tight md:text-7xl">
-                {kpi.value}
-              </div>
-              <div className="mt-2 font-sans text-sm font-bold uppercase tracking-[0.12em] text-white/85 md:text-base">
-                {kpi.label}
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* Step Funnel */}
-        <div className="glass rounded-[32px] p-6 md:p-8">
-          <div className="mb-5 flex items-center justify-between">
-            <h2 className="font-display text-xl font-bold text-white md:text-2xl">
-              How far guests got
-            </h2>
-            <span className="font-mono text-xs text-white/60">
-              {stats?.updatedAt
-                ? `${new Date(stats.updatedAt).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' })} IST`
-                : '…'}
-            </span>
-          </div>
-          <div className="space-y-4">
-            {[
-              { label: 'Choose a pill', count: stats?.actFunnel?.[1] || 0, color: 'bg-festiveGreen' },
-              { label: 'A door has appeared', count: stats?.actFunnel?.[2] || 0, color: 'bg-white' },
-              { label: 'Take the escalator', count: stats?.actFunnel?.[3] || 0, color: 'bg-festiveRed' },
-              { label: 'Confirmed', count: stats?.actFunnel?.finale || 0, color: 'bg-mint' },
-            ].map((row) => {
-              const pct = Math.min(100, Math.round((row.count / maxFunnel) * 100));
-              return (
-                <div key={row.label} className="space-y-1.5">
-                  <div className="flex items-center justify-between text-sm md:text-base">
-                    <span className="font-semibold text-white">{row.label}</span>
-                    <span className="font-mono font-bold text-white">{row.count}</span>
+            {/* KPI hairline grid */}
+            <section className="grid grid-cols-2 gap-6 border-b border-white/20 pb-8 md:grid-cols-4 md:gap-10">
+              {[
+                { label: 'Coming', value: stats?.confirmed ?? '—', accent: 'border-t-emeraldLux' },
+                { label: 'Not answered', value: stats?.unanswered ?? '—', accent: 'border-t-white/60' },
+                { label: 'Said No', value: stats?.declined ?? '—', accent: 'border-t-crimson' },
+                { label: 'Signed up', value: stats?.registeredComplete ?? '—', accent: 'border-t-white/30' },
+              ].map((kpi) => (
+                <div key={kpi.label} className={`border-t-2 pt-5 text-center ${kpi.accent}`}>
+                  <div className="font-display text-6xl font-normal tabular-nums text-white md:text-8xl">
+                    {kpi.value}
                   </div>
-                  <div className="h-4 w-full overflow-hidden rounded-full bg-white/15">
-                    <div
-                      className={`h-full rounded-full transition-all duration-500 ${row.color}`}
-                      style={{ width: `${pct}%` }}
-                    />
+                  <div className="mt-2 text-sm font-light text-white/75 md:text-base">
+                    {kpi.label}
                   </div>
                 </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Confirmed guest usernames only (NO phones, NO emails) */}
-        <div className="glass rounded-[32px] p-6 md:p-8">
-          <h2 className="mb-4 font-display text-xl font-bold text-white md:text-2xl">
-            Who’s coming
-          </h2>
-          {!stats?.recentConfirmed?.length ? (
-            <p className="text-sm text-white/60">Waiting for the first Yes…</p>
-          ) : (
-            <div className="flex flex-wrap gap-2.5">
-              {stats.recentConfirmed.map((g) => (
-                <span
-                  key={g.id}
-                  className="rounded-full border border-green-400/45 bg-festiveGreen/25 px-4 py-1.5 font-sans text-sm font-bold text-white md:text-base"
-                >
-                  @{g.username}
-                </span>
               ))}
-            </div>
-          )}
-        </div>
+            </section>
+
+            {/* Step Funnel */}
+            <section className="space-y-6">
+              <div className="flex items-baseline justify-between">
+                <h2 className="font-display text-2xl font-normal text-white md:text-3xl">
+                  How far guests got
+                </h2>
+                <span className="text-xs font-light text-white/65">
+                  {stats?.updatedAt
+                    ? `${new Date(stats.updatedAt).toLocaleTimeString('en-IN', {
+                        timeZone: 'Asia/Kolkata',
+                      })} IST`
+                    : '…'}
+                </span>
+              </div>
+              <div className="space-y-5">
+                {[
+                  { label: 'Choose a pill', count: stats?.actFunnel?.[1] || 0, color: 'bg-emeraldLux' },
+                  { label: 'A door has appeared', count: stats?.actFunnel?.[2] || 0, color: 'bg-white' },
+                  { label: 'Take the escalator', count: stats?.actFunnel?.[3] || 0, color: 'bg-crimson' },
+                  { label: 'Confirmed', count: stats?.actFunnel?.finale || 0, color: 'bg-emeraldLux' },
+                ].map((row) => {
+                  const pct = Math.min(100, Math.round((row.count / maxFunnel) * 100));
+                  return (
+                    <div key={row.label} className="space-y-2">
+                      <div className="flex items-baseline justify-between text-base md:text-lg">
+                        <span className="font-light text-white">{row.label}</span>
+                        <span className="font-display text-2xl tabular-nums text-white">
+                          {row.count}
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full bg-white/15">
+                        <div
+                          className={`h-full transition-all duration-500 ${row.color}`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* Confirmed guest usernames only (NO phones, NO emails) */}
+            <section className="border-t border-white/20 pt-8">
+              <h2 className="mb-4 font-display text-2xl font-normal text-white md:text-3xl">
+                Who’s coming
+              </h2>
+              {!stats?.recentConfirmed?.length ? (
+                <p className="text-sm font-light text-white/60">Waiting for the first Yes…</p>
+              ) : (
+                <div className="flex flex-wrap gap-x-6 gap-y-2 text-base font-light text-white/90 md:text-lg">
+                  {stats.recentConfirmed.map((g) => (
+                    <span key={g.id} className="border-b border-white/25 pb-0.5">
+                      @{g.username}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </section>
           </>
         )}
       </div>

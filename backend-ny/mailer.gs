@@ -1,7 +1,8 @@
 /**
- * Branded festive HTML email templates (red, green, white + static stars/fireworks),
- * persistent outbox queue, dedupe, retries, IST scheduling, and optional Resend adapter.
- * Every email ALWAYS sends both a mobile-friendly HTML body and a plain-text fallback.
+ * Editorial luxury HTML email templates (#06281F bottle green, #E8E5DC warm ivory,
+ * #B1182B crimson, #1F7A55 emerald), persistent outbox queue, dedupe, retries,
+ * IST scheduling, and optional Resend adapter.
+ * Every email sends both a mobile-friendly HTML body and a plain-text fallback.
  */
 
 var Mailer = (function () {
@@ -28,10 +29,11 @@ var Mailer = (function () {
   }
 
   /**
-   * Single branded HTML shell used by every email:
-   * - Red (#DC2626), green (#16A34A), and white (#FFFFFF) on deep evergreen (#071811)
-   * - Static stars/fireworks (Unicode + CSS stripes) — zero animation, reads great with images blocked
-   * - Mobile-friendly table layout with dark-mode-safe inline colors
+   * Single editorial HTML shell used by every email:
+   * - Bottle green (#06281F) frame + warm tinted ivory (#E8E5DC) letter panel
+   * - Crimson (#B1182B) primary button (sharp 2px), emerald (#1F7A55) fine accent
+   * - Serif heading (Georgia, serif), clean sans body, static hairline bars (no animation,
+   *   no emoji header strip, works with images blocked and in dark mode)
    */
   function renderShell(appCfg, heading, bodyHtml, options) {
     var opts = options || {};
@@ -41,12 +43,12 @@ var Mailer = (function () {
 
     if (opts.ctaLabel && opts.ctaUrl) {
       ctaHtml =
-        '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:22px auto 6px;">' +
+        '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:26px 0 6px;">' +
         '<tr>' +
-        '<td align="center" bgcolor="#DC2626" style="border-radius:999px;background-color:#DC2626;">' +
+        '<td align="center" bgcolor="#B1182B" style="border-radius:2px;background-color:#B1182B;">' +
         '<a href="' +
         escapeHtml(opts.ctaUrl) +
-        '" style="display:inline-block;padding:13px 26px;font-family:Arial,Helvetica,sans-serif;font-size:15px;font-weight:700;color:#FFFFFF;text-decoration:none;border-radius:999px;">' +
+        '" style="display:inline-block;padding:13px 28px;font-family:Helvetica,Arial,sans-serif;font-size:14px;font-weight:500;letter-spacing:0.3px;color:#FFFFFF;text-decoration:none;border-radius:2px;">' +
         escapeHtml(opts.ctaLabel) +
         '</a>' +
         '</td>' +
@@ -54,9 +56,9 @@ var Mailer = (function () {
         '</table>';
     } else if (opts.ctaLabel) {
       ctaHtml =
-        '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:22px auto 6px;">' +
+        '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:26px 0 6px;">' +
         '<tr>' +
-        '<td align="center" bgcolor="#14532D" style="border-radius:999px;border:1px solid #4ADE80;padding:11px 22px;font-family:Arial,Helvetica,sans-serif;font-size:14px;font-weight:700;color:#FFFFFF;">' +
+        '<td align="center" style="border:1px solid #06281F;border-radius:2px;padding:11px 24px;font-family:Helvetica,Arial,sans-serif;font-size:13px;font-weight:500;color:#06281F;">' +
         escapeHtml(opts.ctaLabel) +
         ' (Coming soon)' +
         '</td>' +
@@ -70,52 +72,51 @@ var Mailer = (function () {
       '<head>' +
       '<meta charset="utf-8" />' +
       '<meta name="viewport" content="width=device-width,initial-scale=1" />' +
-      '<meta name="color-scheme" content="dark light" />' +
-      '<meta name="supported-color-schemes" content="dark light" />' +
+      '<meta name="color-scheme" content="light dark" />' +
+      '<meta name="supported-color-schemes" content="light dark" />' +
       '<title>' + escapeHtml(heading) + '</title>' +
       '</head>' +
-      '<body style="margin:0;padding:0;background-color:#06130E;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Arial,sans-serif;color:#FFFFFF;">' +
-      '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#06130E" style="background-color:#06130E;padding:24px 12px;">' +
+      '<body style="margin:0;padding:0;background-color:#06281F;font-family:Helvetica,Arial,sans-serif;color:#06281F;">' +
+      '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#06281F" style="background-color:#06281F;padding:32px 14px;">' +
       '<tr>' +
       '<td align="center">' +
-      '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:520px;background-color:#0B2118;border:2px solid #16A34A;border-radius:20px;overflow:hidden;">' +
-      // Top festive red/white/green bar
+      '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:540px;background-color:#E8E5DC;border-radius:2px;overflow:hidden;">' +
+      // Thin editorial crimson / white / emerald rule
       '<tr>' +
-      '<td style="height:6px;line-height:6px;font-size:0;background-color:#DC2626;">' +
+      '<td style="height:4px;line-height:4px;font-size:0;">' +
       '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>' +
-      '<td width="34%" height="6" bgcolor="#DC2626" style="font-size:0;line-height:0;">&nbsp;</td>' +
-      '<td width="32%" height="6" bgcolor="#FFFFFF" style="font-size:0;line-height:0;">&nbsp;</td>' +
-      '<td width="34%" height="6" bgcolor="#16A34A" style="font-size:0;line-height:0;">&nbsp;</td>' +
+      '<td width="34%" height="4" bgcolor="#B1182B" style="font-size:0;line-height:0;">&nbsp;</td>' +
+      '<td width="32%" height="4" bgcolor="#FFFFFF" style="font-size:0;line-height:0;">&nbsp;</td>' +
+      '<td width="34%" height="4" bgcolor="#1F7A55" style="font-size:0;line-height:0;">&nbsp;</td>' +
       '</tr></table>' +
       '</td>' +
       '</tr>' +
-      // Static stars & fireworks header (works with images blocked)
+      // Masthead
       '<tr>' +
-      '<td align="center" bgcolor="#081912" style="background-color:#081912;padding:22px 20px 14px;border-bottom:1px solid #1E3A2F;">' +
-      '<div style="font-size:18px;letter-spacing:8px;line-height:1.2;color:#FFFFFF;margin-bottom:8px;">&#10022; &#127878; &#10024; &#127879; &#10022;</div>' +
-      '<div style="font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#4ADE80;">' +
+      '<td bgcolor="#06281F" style="background-color:#06281F;padding:24px 32px 22px;border-bottom:1px solid #1F7A55;">' +
+      '<div style="font-family:Georgia,Times New Roman,serif;font-size:20px;line-height:1.2;color:#FFFFFF;font-weight:400;">' +
       escapeHtml(appName) +
       '</div>' +
-      '<div style="margin-top:4px;font-size:12px;color:#FCA5A5;font-weight:600;">Sree Eshwara Nilayam &bull; 31 December</div>' +
+      '<div style="margin-top:6px;font-family:Helvetica,Arial,sans-serif;font-size:12px;color:#C8D8D2;font-weight:300;">Sree Eshwara Nilayam &middot; 31 December</div>' +
       '</td>' +
       '</tr>' +
-      // Main content
+      // Main editorial letter panel (#E8E5DC warm tinted ivory)
       '<tr>' +
-      '<td style="padding:26px 24px 22px;background-color:#0B2118;color:#FFFFFF;">' +
-      '<h1 style="margin:0 0 14px;font-size:24px;line-height:1.25;font-weight:800;color:#FFFFFF;">' +
+      '<td bgcolor="#E8E5DC" style="padding:32px 32px 28px;background-color:#E8E5DC;color:#06281F;">' +
+      '<h1 style="margin:0 0 18px;font-family:Georgia,Times New Roman,serif;font-size:28px;line-height:1.2;font-weight:400;color:#06281F;">' +
       escapeHtml(heading) +
       '</h1>' +
       bodyHtml +
       ctaHtml +
       '</td>' +
       '</tr>' +
-      // Footer
+      // Minimal footer
       '<tr>' +
-      '<td align="center" bgcolor="#07150F" style="background-color:#07150F;padding:16px 20px;border-top:1px solid #1E3A2F;">' +
-      '<div style="font-size:12px;color:#FFFFFF;font-weight:700;margin-bottom:4px;">&#10023; Sent automatically from the ' +
+      '<td bgcolor="#DCD9CF" style="background-color:#DCD9CF;padding:18px 32px;border-top:1px solid #C6C3B8;">' +
+      '<div style="font-family:Helvetica,Arial,sans-serif;font-size:12px;color:#06281F;font-weight:500;margin-bottom:3px;">Sent automatically from the ' +
       escapeHtml(senderLabel) +
-      ' app &#10023;</div>' +
-      '<div style="font-size:11px;color:#CBD5E1;line-height:1.5;">Sree Eshwara Nilayam &bull; New Year’s Eve 2027 (IST)</div>' +
+      ' app</div>' +
+      '<div style="font-family:Helvetica,Arial,sans-serif;font-size:11px;color:#40564E;line-height:1.5;">Sree Eshwara Nilayam &middot; New Year’s Eve 2027 (IST)</div>' +
       '</td>' +
       '</tr>' +
       '</table>' +
@@ -133,7 +134,7 @@ var Mailer = (function () {
       .split(/\n{2,}/)
       .map(function (block) {
         return (
-          '<p style="margin:0 0 14px;font-size:16px;line-height:1.6;color:#F8FAFC;">' +
+          '<p style="margin:0 0 15px;font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.65;color:#142822;">' +
           block.replace(/\n/g, '<br/>') +
           '</p>'
         );
@@ -161,14 +162,14 @@ var Mailer = (function () {
           verifyOtp +
           '. It expires in 10 minutes. Don’t share it, not even with God.';
         var vBody =
-          '<p style="margin:0 0 16px;font-size:16px;line-height:1.6;color:#F8FAFC;">' +
+          '<p style="margin:0 0 20px;font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.65;color:#142822;">' +
           'Hey ' + escapeHtml(username) + '! Your secret party code is ' +
-          '<strong style="color:#4ADE80;">' + escapeHtml(verifyOtp) + '</strong>. ' +
+          '<strong style="color:#06281F;">' + escapeHtml(verifyOtp) + '</strong>. ' +
           'It expires in 10 minutes. Don’t share it, not even with God.' +
           '</p>' +
-          '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 6px;">' +
+          '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0 4px;">' +
           '<tr>' +
-          '<td align="center" bgcolor="#06130E" style="background-color:#06130E;border:2px dashed #DC2626;border-radius:14px;padding:18px;font-family:Courier New,monospace;font-size:34px;font-weight:800;letter-spacing:10px;color:#FFFFFF;">' +
+          '<td align="center" bgcolor="#F2EFE8" style="background-color:#F2EFE8;border-top:1px solid #06281F;border-bottom:1px solid #06281F;padding:20px;font-family:Georgia,Times New Roman,serif;font-size:36px;font-weight:400;letter-spacing:10px;color:#06281F;">' +
           escapeHtml(verifyOtp) +
           '</td>' +
           '</tr>' +
@@ -193,7 +194,7 @@ var Mailer = (function () {
           bodyHtml: renderShell(
             appCfg,
             'Hey ' + username + '!',
-            '<p style="margin:0 0 14px;font-size:16px;line-height:1.6;color:#F8FAFC;">Your account and photo are saved. Follow the next steps in the app to lock in your spot for New Year’s Eve at Sree Eshwara Nilayam.</p>',
+            '<p style="margin:0 0 15px;font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.65;color:#142822;">Your account and photo are saved. Follow the next steps in the app to lock in your spot for New Year’s Eve at Sree Eshwara Nilayam.</p>',
             appUrl ? { ctaLabel: 'Open the app', ctaUrl: appUrl } : {}
           ),
         };
@@ -209,17 +210,17 @@ var Mailer = (function () {
           otp +
           '. It expires in 10 minutes. Ignore this if you didn’t ask for it.';
         var rBody =
-          '<p style="margin:0 0 16px;font-size:16px;line-height:1.6;color:#F8FAFC;">' +
+          '<p style="margin:0 0 18px;font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.65;color:#142822;">' +
           'Hey ' + escapeHtml(username) + ', use this code to pick a new PIN:' +
           '</p>' +
-          '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 14px;">' +
+          '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0 18px;">' +
           '<tr>' +
-          '<td align="center" bgcolor="#06130E" style="background-color:#06130E;border:2px dashed #4ADE80;border-radius:14px;padding:18px;font-family:Courier New,monospace;font-size:34px;font-weight:800;letter-spacing:10px;color:#FFFFFF;">' +
+          '<td align="center" bgcolor="#F2EFE8" style="background-color:#F2EFE8;border-top:1px solid #1F7A55;border-bottom:1px solid #1F7A55;padding:20px;font-family:Georgia,Times New Roman,serif;font-size:36px;font-weight:400;letter-spacing:10px;color:#06281F;">' +
           escapeHtml(otp) +
           '</td>' +
           '</tr>' +
           '</table>' +
-          '<p style="margin:0;font-size:13px;color:#CBD5E1;">Expires in 10 minutes. Ignore if you didn’t ask for it.</p>';
+          '<p style="margin:0;font-family:Helvetica,Arial,sans-serif;font-size:13px;color:#40564E;">Expires in 10 minutes. Ignore if you didn’t ask for it.</p>';
         return {
           subject: rSubject,
           bodyText: rText,
@@ -231,16 +232,16 @@ var Mailer = (function () {
         var nSubject = appCfg.noEmailSubject || NO_EMAIL_SUBJECT;
         var nText = NO_EMAIL_BODY + (appUrl ? '\n\nChanged your mind? ' + appUrl : '');
         var nBody =
-          '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 14px;">' +
+          '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 18px;">' +
           '<tr>' +
-          '<td bgcolor="#450A0A" style="background-color:#450A0A;border:2px solid #DC2626;border-radius:14px;padding:18px;color:#FFFFFF;">' +
-          '<p style="margin:0;font-size:20px;line-height:1.45;font-weight:800;color:#FFFFFF;">' +
+          '<td bgcolor="#F2EFE8" style="background-color:#F2EFE8;border-left:3px solid #B1182B;padding:18px 20px;color:#06281F;">' +
+          '<p style="margin:0;font-family:Georgia,Times New Roman,serif;font-size:21px;line-height:1.45;font-weight:400;color:#06281F;">' +
           escapeHtml(NO_EMAIL_BODY) +
           '</p>' +
           '</td>' +
           '</tr>' +
           '</table>' +
-          '<p style="margin:0;font-size:14px;line-height:1.55;color:#CBD5E1;">Changed your mind? You can always jump back in and ask for one more chance.</p>';
+          '<p style="margin:0;font-family:Helvetica,Arial,sans-serif;font-size:14px;line-height:1.6;color:#40564E;">Changed your mind? You can always jump back in and ask for one more chance.</p>';
         return {
           subject: nSubject,
           bodyText: nText,
@@ -261,17 +262,17 @@ var Mailer = (function () {
           'Want the time and more party details? Finish the game and top the leaderboard to win exciting prizes.' +
           (gamesEnabled && appUrl ? '\n\nPlay the game: ' + appUrl + '/#/games' : '');
         var iBody =
-          '<p style="margin:0 0 14px;font-size:16px;line-height:1.6;color:#F8FAFC;">' +
+          '<p style="margin:0 0 16px;font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.65;color:#142822;">' +
           'You’re invited! Thanks for making it through all the steps.' +
           '</p>' +
-          '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 14px;">' +
+          '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px;">' +
           '<tr>' +
-          '<td bgcolor="#062115" style="background-color:#062115;border:1px solid #4ADE80;border-radius:14px;padding:14px 16px;font-size:15px;line-height:1.55;color:#FFFFFF;font-weight:700;">' +
+          '<td bgcolor="#F2EFE8" style="background-color:#F2EFE8;border-top:1px solid #1F7A55;border-bottom:1px solid #1F7A55;padding:15px 18px;font-family:Georgia,Times New Roman,serif;font-size:17px;line-height:1.5;color:#06281F;">' +
           '31 December, Sree Eshwara Nilayam.' +
           '</td>' +
           '</tr>' +
           '</table>' +
-          '<p style="margin:0;font-size:16px;line-height:1.6;color:#F8FAFC;">' +
+          '<p style="margin:0;font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.65;color:#142822;">' +
           'Want the time and more party details? Finish the game and top the leaderboard to win exciting prizes.' +
           '</p>';
         return {
@@ -304,12 +305,12 @@ var Mailer = (function () {
           (p.bestScore !== undefined ? '\nBest score: ' + p.bestScore : '') +
           (appUrl ? '\n\nLeaderboard & updates: ' + appUrl : '');
         var gBody =
-          '<p style="margin:0 0 14px;font-size:16px;line-height:1.6;color:#F8FAFC;">' +
+          '<p style="margin:0 0 16px;font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.65;color:#142822;">' +
           'Hey ' + escapeHtml(username) + '! Thanks for playing, you’re officially invited! &#127881;' +
           '</p>' +
-          '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 14px;">' +
+          '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px;background-color:#F2EFE8;border-top:1px solid #06281F;border-bottom:1px solid #06281F;">' +
           '<tr>' +
-          '<td bgcolor="#062115" style="background-color:#062115;border:1px solid #4ADE80;border-radius:14px;padding:16px;font-size:15px;line-height:1.7;color:#FFFFFF;">' +
+          '<td style="padding:16px 18px;font-family:Helvetica,Arial,sans-serif;font-size:14px;line-height:1.8;color:#06281F;">' +
           '<strong>Date:</strong> 31 December<br/>' +
           '<strong>Time:</strong> 6:00 PM onwards<br/>' +
           '<strong>Venue:</strong> Sree Eshwara Nilayam' +
@@ -322,7 +323,7 @@ var Mailer = (function () {
           subject: gSubject,
           bodyText: gText,
           bodyHtml: renderShell(appCfg, 'You’re officially invited! 🎉', gBody, {
-            ctaLabel: 'Open Map',
+            ctaLabel: 'Open map',
             ctaUrl: gMap,
           }),
         };

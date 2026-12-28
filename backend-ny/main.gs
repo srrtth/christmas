@@ -1132,7 +1132,7 @@ function handleRsvpAnswerYes(token, payload) {
     var nowIso = new Date().toISOString();
 
     // Idempotent retry if user already passed this act or is confirmed.
-    if (rsvp.status === 'confirmed' && act === 3) {
+    if (rsvp.status === 'confirmed') {
       return { state: buildGuestState(db, user), confirmEmailId: null };
     }
     if (typeof rsvp.currentAct === 'number' && rsvp.currentAct > act && rsvp.status === 'in_progress') {

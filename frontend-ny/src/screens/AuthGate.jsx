@@ -1,19 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import {
-  ArrowRight,
-  CheckCircle2,
-  KeyRound,
-  LogOut,
-  Mail,
-  Pencil,
-  ShieldCheck,
-  Sparkles,
-  UserPlus,
-  XCircle,
-} from 'lucide-react';
 import { apiCall } from '../api/client';
 import { APP_CONFIG } from '../config/appConfig';
-import { PARTY_CONTENT } from '../config/partyContent';
 import { detectDeviceHint } from '../utils/browser';
 import PhotoUploader from '../components/PhotoUploader';
 import FestiveEffects from '../components/FestiveEffects';
@@ -26,23 +13,15 @@ function normalizeDigits(raw) {
   return String(raw || '').replace(/\D+/g, '');
 }
 
-function AvailabilityBadge({ status }) {
+function AvailabilityLabel({ status }) {
   if (!status) return null;
   if (status === 'available') {
-    return (
-      <span className="inline-flex items-center gap-1 font-mono text-[10px] text-mint">
-        <CheckCircle2 className="h-3 w-3" /> free
-      </span>
-    );
+    return <span className="text-xs font-medium text-emeraldLux">Available</span>;
   }
   if (status === 'taken') {
-    return (
-      <span className="inline-flex items-center gap-1 font-mono text-[10px] text-red-300">
-        <XCircle className="h-3 w-3" /> taken
-      </span>
-    );
+    return <span className="text-xs font-medium text-crimson">Taken</span>;
   }
-  return <span className="font-mono text-[10px] text-white/60">check format</span>;
+  return <span className="text-xs font-light text-bottle/55">Check format</span>;
 }
 
 function VerifyEmailStep({ user, initialOtpInfo, onVerified, onLogout, onToast }) {
@@ -54,7 +33,7 @@ function VerifyEmailStep({ user, initialOtpInfo, onVerified, onLogout, onToast }
   const [newEmail, setNewEmail] = useState(user.email || '');
   const [error, setError] = useState(
     initialOtpInfo && initialOtpInfo.sent === false
-      ? initialOtpInfo.emailError || initialOtpInfo.error || 'Could not send code yet — tap Send code below.'
+      ? initialOtpInfo.emailError || initialOtpInfo.error || 'Could not send code yet — tap Resend code below.'
       : ''
   );
 
@@ -123,108 +102,113 @@ function VerifyEmailStep({ user, initialOtpInfo, onVerified, onLogout, onToast }
   }
 
   return (
-    <div className="relative mx-auto flex min-h-screen w-full max-w-md flex-col justify-center px-5 py-10 safe-top safe-bottom">
-      <FestiveEffects mode="start" />
-      <div className="relative z-10 mb-6 text-center">
-        <div className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-festiveGreen/25 px-3.5 py-1 font-mono text-[11px] font-bold uppercase tracking-[0.16em] text-white">
-          <Mail className="h-3.5 w-3.5 text-mint" />
-          Check your email
-        </div>
-        <h1 className="mt-3 font-display text-3xl font-extrabold text-white">
-          Enter the 6-digit code
-        </h1>
-        <p className="mt-2 text-sm text-white/75">
-          Sent to <span className="font-mono font-bold text-mint">{user.email}</span>
-        </p>
-      </div>
+    <div className="relative min-h-screen w-full overflow-x-clip bg-bottle text-white">
+      <FestiveEffects mode="subtle" />
 
-      <div className="glass animate-pop-in relative z-10 rounded-[28px] p-5 shadow-2xl">
-        {error && (
-          <div className="mb-4 rounded-2xl border border-red-400/50 bg-festiveRed/20 px-3.5 py-2.5 text-xs text-white">
-            {error}
-          </div>
-        )}
-
-        {editingEmail ? (
-          <form onSubmit={handleUpdateEmail} className="space-y-4">
-            <div>
-              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-white/70">
-                Fix email address
-              </label>
-              <input
-                type="email"
-                inputMode="email"
-                required
-                value={newEmail}
-                onChange={(e) => setNewEmail(e.target.value)}
-                className="input-festive"
-              />
-            </div>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setEditingEmail(false)}
-                className="btn-ghost flex-1"
-              >
-                Cancel
-              </button>
-              <button type="submit" disabled={busy} className="btn-green flex-1">
-                Save &amp; send code
-              </button>
-            </div>
-          </form>
-        ) : (
-          <form onSubmit={handleVerify} className="space-y-4">
-            <input
-              type="text"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={6}
-              required
-              placeholder="000000"
-              value={otp}
-              onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              className="input-festive text-center font-mono text-2xl font-bold tracking-[0.45em] text-white"
-            />
-            <button type="submit" disabled={busy || otp.length !== 6} className="btn-green w-full">
-              <ShieldCheck className="h-4 w-4" />
-              {busy ? 'Checking…' : 'Verify email'}
-            </button>
-
-            <div className="flex items-center justify-between text-xs text-white/75">
-              <button
-                type="button"
-                onClick={() => setEditingEmail(true)}
-                className="inline-flex items-center gap-1 hover:text-white"
-              >
-                <Pencil className="h-3 w-3" />
-                Wrong email?
-              </button>
-              <button
-                type="button"
-                disabled={cooldown > 0 || busy}
-                onClick={handleResend}
-                className="font-semibold text-mint hover:underline disabled:opacity-45"
-              >
-                {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend code'}
-              </button>
-            </div>
-          </form>
-        )}
-
-        <p className="mt-4 text-center text-[11px] text-white/55">
-          Code expires in 10 min • Check Spam if you don’t see it.
-        </p>
-
+      <header className="relative z-10 mx-auto flex max-w-6xl items-center justify-between border-b border-white/20 px-6 py-5 md:px-12">
+        <span className="font-display text-lg text-white">Sree Eshwara Nilayam</span>
         <button
           type="button"
           onClick={onLogout}
-          className="mt-3 flex w-full items-center justify-center gap-1.5 text-xs text-white/60 hover:text-white"
+          className="border-b border-white/40 pb-0.5 text-sm font-light text-white hover:border-white"
         >
-          <LogOut className="h-3.5 w-3.5" />
           Sign out
         </button>
-      </div>
+      </header>
+
+      <main className="relative z-10 mx-auto flex min-h-[calc(100vh-73px)] max-w-md flex-col justify-center px-5 py-10">
+        <p className="text-sm font-light text-white/75">Check your email</p>
+        <h1 className="mt-2 font-display text-4xl font-normal leading-tight text-white">
+          Enter the 6-digit code
+        </h1>
+        <p className="mt-2 text-sm font-light text-white/80">
+          Sent to <span className="font-normal text-white">{user.email}</span>
+        </p>
+
+        <section className="lux-light mt-7 p-7">
+          {error && (
+            <div className="mb-5 border-l-2 border-crimson bg-crimson/10 px-3 py-2 text-xs text-bottle">
+              {error}
+            </div>
+          )}
+
+          {editingEmail ? (
+            <form onSubmit={handleUpdateEmail} className="space-y-6">
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-bottle/75">
+                  Fix email address
+                </label>
+                <input
+                  type="email"
+                  inputMode="email"
+                  required
+                  value={newEmail}
+                  onChange={(e) => setNewEmail(e.target.value)}
+                  className="input-light"
+                />
+              </div>
+              <div className="flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => setEditingEmail(false)}
+                  className="flex-1 border border-bottle/30 py-3 text-sm text-bottle hover:border-bottle"
+                  style={{ borderRadius: '2px' }}
+                >
+                  Cancel
+                </button>
+                <button type="submit" disabled={busy} className="btn-primary flex-1">
+                  Save &amp; send code
+                </button>
+              </div>
+            </form>
+          ) : (
+            <form onSubmit={handleVerify} className="space-y-6">
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-bottle/75">
+                  Six-digit code
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  required
+                  placeholder="000000"
+                  value={otp}
+                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  className="input-light text-center font-display text-3xl tracking-[0.4em]"
+                />
+              </div>
+
+              <button type="submit" disabled={busy || otp.length !== 6} className="btn-primary w-full">
+                {busy ? 'Checking…' : 'Verify email'}
+              </button>
+
+              <div className="flex items-center justify-between border-t border-bottle/15 pt-4 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setEditingEmail(true)}
+                  className="border-b border-bottle/30 pb-0.5 text-bottle/75 hover:border-bottle hover:text-bottle"
+                >
+                  Wrong email?
+                </button>
+                <button
+                  type="button"
+                  disabled={cooldown > 0 || busy}
+                  onClick={handleResend}
+                  className="font-medium text-emeraldLux hover:underline disabled:opacity-45"
+                >
+                  {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend code'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          <p className="mt-5 text-xs font-light text-bottle/60">
+            Code expires in 10 minutes. Check Spam if you don’t see it.
+          </p>
+        </section>
+      </main>
     </div>
   );
 }
@@ -469,300 +453,322 @@ export default function AuthGate({
 
   if (pendingPhotoUser) {
     return (
-      <div className="relative mx-auto flex min-h-screen w-full max-w-md flex-col justify-center px-5 py-10 safe-top safe-bottom">
-        <FestiveEffects mode="start" />
-        <div className="relative z-10 mb-6 text-center">
-          <div className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-festiveGreen/25 px-3.5 py-1 font-mono text-[11px] font-bold uppercase tracking-[0.16em] text-white">
-            <Sparkles className="h-3.5 w-3.5 text-mint" />
-            Last step
-          </div>
-          <h1 className="mt-3 font-display text-3xl font-extrabold text-white">
-            Add a photo, {pendingPhotoUser.username}
-          </h1>
-          <p className="mt-2 text-sm text-white/75">Everything else is saved.</p>
-        </div>
+      <div className="relative min-h-screen w-full overflow-x-clip bg-bottle text-white">
+        <FestiveEffects mode="subtle" />
 
-        <div className="glass animate-pop-in relative z-10 rounded-[28px] p-5 shadow-2xl">
-          <PhotoUploader
-            busy={loading}
-            onUpload={handlePhotoUpload}
-            onToast={onToast}
-            initialLabel="Save photo & enter"
-          />
+        <header className="relative z-10 mx-auto flex max-w-6xl items-center justify-between border-b border-white/20 px-6 py-5 md:px-12">
+          <span className="font-display text-lg text-white">Sree Eshwara Nilayam</span>
           <button
             type="button"
             disabled={loading}
             onClick={onLogout}
-            className="mt-4 flex w-full items-center justify-center gap-1.5 text-xs text-white/60 hover:text-white"
+            className="border-b border-white/40 pb-0.5 text-sm font-light text-white hover:border-white"
           >
-            <LogOut className="h-3.5 w-3.5" />
-            Sign out &amp; finish later
+            Sign out
           </button>
-        </div>
+        </header>
+
+        <main className="relative z-10 mx-auto flex min-h-[calc(100vh-73px)] max-w-md flex-col justify-center px-5 py-10">
+          <p className="text-sm font-light text-white/75">Last step</p>
+          <h1 className="mt-2 font-display text-4xl font-normal leading-tight text-white">
+            Add a photo, {pendingPhotoUser.username}
+          </h1>
+          <p className="mt-2 text-sm font-light text-white/80">Everything else is already saved.</p>
+
+          <section className="lux-light mt-7 p-6 md:p-7">
+            <PhotoUploader
+              busy={loading}
+              tone="light"
+              onUpload={handlePhotoUpload}
+              onToast={onToast}
+              initialLabel="Save photo & enter"
+            />
+          </section>
+        </main>
       </div>
     );
   }
 
   return (
-    <div className="relative mx-auto flex min-h-screen w-full max-w-md flex-col justify-center px-5 py-8 safe-top safe-bottom">
-      <FestiveEffects mode={bigFireworks ? 'finale' : 'start'} />
+    <div className="relative min-h-screen w-full overflow-x-clip bg-bottle text-white safe-top safe-bottom">
+      <FestiveEffects mode={bigFireworks ? 'barrage' : 'rich'} />
 
-      <div className="relative z-10 mb-5 text-center">
-        <div className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-festiveRed/25 px-3.5 py-1 font-mono text-[11px] font-bold uppercase tracking-[0.16em] text-white">
-          <Sparkles className="h-3.5 w-3.5 text-mint" />
-          {PARTY_CONTENT.brand.badge}
-        </div>
-        <h1 className="mt-3 font-display text-5xl font-extrabold leading-none tracking-tight text-white">
-          {PARTY_CONTENT.brand.headlineTop}{' '}
-          <span className="text-red-400">{PARTY_CONTENT.brand.headlineAccent}</span>
-        </h1>
-        <p className="mt-2 text-sm text-white/80">{PARTY_CONTENT.brand.tagline}</p>
-      </div>
+      {/* Top minimal hairline header */}
+      <header className="relative z-10 mx-auto flex max-w-6xl items-center justify-between border-b border-white/20 px-6 py-5 md:px-12">
+        <span className="font-display text-lg text-white">Sree Eshwara Nilayam</span>
+        <span className="text-sm font-light text-white/80">31 December</span>
+      </header>
 
-      <div className="relative z-10 mb-4">
-        <NewYearCountdown
-          serverNowIso={serverNowIso}
-          targetIso={countdownTargetIso}
-          variant="compact"
-          onZero={() => setBigFireworks(true)}
-        />
-      </div>
-
-      <div className="glass animate-pop-in relative z-10 rounded-[28px] p-5 shadow-2xl">
-        <div className="mb-5 grid grid-cols-3 gap-1 rounded-2xl bg-black/45 p-1">
-          {[
-            { id: 'login', label: 'Sign In' },
-            { id: 'register', label: 'Register' },
-            { id: 'reset', label: 'Reset PIN' },
-          ].map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                setTab(item.id);
-                setFormError('');
-                setResetStep('email');
-              }}
-              className={`rounded-xl py-2 text-xs font-bold transition ${
-                tab === item.id
-                  ? 'bg-festiveRed text-white shadow-sm'
-                  : 'text-white/70 hover:text-white'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-
-        {formError && (
-          <div className="mb-4 rounded-2xl border border-red-400/50 bg-festiveRed/20 px-3.5 py-2.5 text-xs text-white">
-            {formError}
+      {/* Main editorial composition */}
+      <main className="relative z-10 mx-auto flex min-h-[calc(100vh-73px)] max-w-6xl flex-col justify-between px-6 pb-10 pt-14 md:grid md:grid-cols-12 md:items-end md:gap-16 md:px-12 md:pb-16 md:pt-20">
+        {/* Left / Top: Title & quiet countdown over fireworks */}
+        <section className="md:col-span-7 md:pb-4">
+          <p className="mb-4 text-sm font-light tracking-wide text-white/80">
+            New Year’s Eve house party
+          </p>
+          <h1 className="font-display text-[56px] font-normal leading-[0.98] tracking-[-0.02em] text-white md:text-[96px]">
+            New Year
+            <br />
+            <span className="italic">2027</span>
+          </h1>
+          <div className="mt-8">
+            <NewYearCountdown
+              serverNowIso={serverNowIso}
+              targetIso={countdownTargetIso}
+              variant="minimal"
+              onZero={() => setBigFireworks(true)}
+            />
           </div>
-        )}
+        </section>
 
-        {tab === 'login' && (
-          <form onSubmit={handleLogin} className="space-y-4">
-            <div>
-              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-white/75">
-                Phone or Email
-              </label>
-              <input
-                type="text"
-                autoComplete="username"
-                required
-                placeholder="98765 43210 or you@gmail.com"
-                value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
-                className="input-festive"
-              />
+        {/* Right / Bottom: Soft white #F4F6F3 contrast panel */}
+        <section className="lux-light mt-12 w-full md:col-span-5 md:mt-0">
+          <div className="p-7 md:p-9">
+            <div className="mb-7 flex items-center gap-6 border-b border-bottle/15 pb-3 text-sm">
+              {[
+                { id: 'login', label: 'Sign in' },
+                { id: 'register', label: 'Register' },
+                { id: 'reset', label: 'Reset pin' },
+              ].map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setTab(item.id);
+                    setFormError('');
+                    setResetStep('email');
+                  }}
+                  className={`-mb-[13px] pb-3 transition-colors ${
+                    tab === item.id
+                      ? 'border-b-2 border-crimson font-medium text-bottle'
+                      : 'text-bottle/55 hover:text-bottle'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
             </div>
-            <div>
-              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-white/75">
-                PIN (4–6 digits)
-              </label>
-              <input
-                type="password"
-                inputMode="numeric"
-                autoComplete="current-password"
-                maxLength={6}
-                required
-                placeholder="••••"
-                value={loginPin}
-                onChange={(e) => setLoginPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                className="input-festive text-center font-mono text-xl tracking-[0.5em]"
-              />
-            </div>
-            <button type="submit" disabled={loading} className="btn-green w-full">
-              <KeyRound className="h-4 w-4" />
-              {loading ? 'Checking…' : 'Sign in'}
-            </button>
-            <p className="text-center text-xs text-white/65">
-              Forgot PIN?{' '}
-              <button
-                type="button"
-                onClick={() => {
-                  setTab('reset');
-                  setFormError('');
-                }}
-                className="font-semibold text-mint underline"
-              >
-                Reset it
-              </button>
-            </p>
-          </form>
-        )}
 
-        {tab === 'register' && (
-          <form onSubmit={handleRegisterStart} className="space-y-3.5">
-            <div>
-              <div className="mb-1 flex items-center justify-between">
-                <label className="text-xs font-semibold uppercase tracking-wider text-white/75">
-                  Username
-                </label>
-                <AvailabilityBadge status={availability.username} />
+            {formError && (
+              <div className="mb-5 border-l-2 border-crimson bg-crimson/10 px-3 py-2 text-xs text-bottle">
+                {formError}
               </div>
-              <input
-                type="text"
-                autoComplete="username"
-                required
-                maxLength={24}
-                placeholder="e.g., sarath"
-                value={username}
-                onChange={(e) => {
-                  setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9._-]/g, ''));
-                  setAvailability((prev) => ({ ...prev, username: undefined }));
-                }}
-                className="input-festive"
-              />
-            </div>
+            )}
 
-            <div>
-              <div className="mb-1 flex items-center justify-between">
-                <label className="text-xs font-semibold uppercase tracking-wider text-white/75">
-                  Phone
-                </label>
-                <AvailabilityBadge status={availability.phone} />
-              </div>
-              <input
-                type="tel"
-                inputMode="tel"
-                autoComplete="tel"
-                required
-                placeholder="98765 43210"
-                value={phone}
-                onChange={(e) => {
-                  setPhone(e.target.value);
-                  setAvailability((prev) => ({ ...prev, phone: undefined }));
-                }}
-                className="input-festive"
-              />
-            </div>
+            {tab === 'login' && (
+              <form onSubmit={handleLogin} className="space-y-6">
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-bottle/75">
+                    Phone or email
+                  </label>
+                  <input
+                    type="text"
+                    autoComplete="username"
+                    required
+                    placeholder="98765 43210 or you@gmail.com"
+                    value={identifier}
+                    onChange={(e) => setIdentifier(e.target.value)}
+                    className="input-light"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-bottle/75">
+                    Pin (4–6 digits)
+                  </label>
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    autoComplete="current-password"
+                    maxLength={6}
+                    required
+                    placeholder="Four to six digits"
+                    value={loginPin}
+                    onChange={(e) => setLoginPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    className="input-light tracking-[0.25em]"
+                  />
+                </div>
+                <button type="submit" disabled={loading} className="btn-primary mt-2 w-full">
+                  {loading ? 'Checking…' : 'Sign in'}
+                </button>
+                <p className="text-xs font-light text-bottle/65">
+                  Forgot your pin?{' '}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab('reset');
+                      setFormError('');
+                    }}
+                    className="border-b border-bottle/35 font-normal text-bottle hover:border-bottle"
+                  >
+                    Reset it
+                  </button>
+                </p>
+              </form>
+            )}
 
-            <div>
-              <div className="mb-1 flex items-center justify-between">
-                <label className="text-xs font-semibold uppercase tracking-wider text-white/75">
-                  Email
-                </label>
-                <AvailabilityBadge status={availability.email} />
-              </div>
-              <input
-                type="email"
-                inputMode="email"
-                autoComplete="email"
-                required
-                placeholder="you@gmail.com"
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  setAvailability((prev) => ({ ...prev, email: undefined }));
-                }}
-                className="input-festive"
-              />
-            </div>
+            {tab === 'register' && (
+              <form onSubmit={handleRegisterStart} className="space-y-5">
+                <div>
+                  <div className="mb-1 flex items-center justify-between">
+                    <label className="text-xs font-medium text-bottle/75">Username</label>
+                    <AvailabilityLabel status={availability.username} />
+                  </div>
+                  <input
+                    type="text"
+                    autoComplete="username"
+                    required
+                    maxLength={24}
+                    placeholder="e.g., sarath"
+                    value={username}
+                    onChange={(e) => {
+                      setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9._-]/g, ''));
+                      setAvailability((prev) => ({ ...prev, username: undefined }));
+                    }}
+                    className="input-light"
+                  />
+                </div>
 
-            <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-white/75">
-                Create PIN (4–6 digits)
-              </label>
-              <input
-                type="password"
-                inputMode="numeric"
-                autoComplete="new-password"
-                maxLength={6}
-                required
-                placeholder="••••"
-                value={regPin}
-                onChange={(e) => setRegPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                className="input-festive text-center font-mono text-xl tracking-[0.5em]"
-              />
-            </div>
+                <div>
+                  <div className="mb-1 flex items-center justify-between">
+                    <label className="text-xs font-medium text-bottle/75">Phone</label>
+                    <AvailabilityLabel status={availability.phone} />
+                  </div>
+                  <input
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
+                    required
+                    placeholder="98765 43210"
+                    value={phone}
+                    onChange={(e) => {
+                      setPhone(e.target.value);
+                      setAvailability((prev) => ({ ...prev, phone: undefined }));
+                    }}
+                    className="input-light"
+                  />
+                </div>
 
-            <button type="submit" disabled={loading} className="btn-green w-full">
-              <UserPlus className="h-4 w-4" />
-              {loading ? 'Sending code…' : 'Next'}
-              <ArrowRight className="h-4 w-4" />
-            </button>
-          </form>
-        )}
+                <div>
+                  <div className="mb-1 flex items-center justify-between">
+                    <label className="text-xs font-medium text-bottle/75">Email</label>
+                    <AvailabilityLabel status={availability.email} />
+                  </div>
+                  <input
+                    type="email"
+                    inputMode="email"
+                    autoComplete="email"
+                    required
+                    placeholder="you@gmail.com"
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      setAvailability((prev) => ({ ...prev, email: undefined }));
+                    }}
+                    className="input-light"
+                  />
+                </div>
 
-        {tab === 'reset' && resetStep === 'email' && (
-          <form onSubmit={handleResetRequest} className="space-y-4">
-            <div>
-              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-white/75">
-                Your Email
-              </label>
-              <input
-                type="email"
-                inputMode="email"
-                autoComplete="email"
-                required
-                placeholder="you@gmail.com"
-                value={resetEmail}
-                onChange={(e) => setResetEmail(e.target.value)}
-                className="input-festive"
-              />
-            </div>
-            <button type="submit" disabled={loading} className="btn-green w-full">
-              <Mail className="h-4 w-4" />
-              {loading ? 'Sending…' : 'Send code'}
-            </button>
-          </form>
-        )}
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-bottle/75">
+                    Create pin (4–6 digits)
+                  </label>
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    autoComplete="new-password"
+                    maxLength={6}
+                    required
+                    placeholder="Four to six digits"
+                    value={regPin}
+                    onChange={(e) => setRegPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    className="input-light tracking-[0.25em]"
+                  />
+                </div>
 
-        {tab === 'reset' && resetStep === 'confirm' && (
-          <form onSubmit={handleResetConfirm} className="space-y-4">
-            <div className="rounded-2xl border border-green-400/35 bg-festiveGreen/15 px-3.5 py-2.5 text-xs text-white">
-              Code sent to <span className="font-mono font-bold text-mint">{resetEmail}</span>
-            </div>
-            <input
-              type="text"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={6}
-              required
-              placeholder="000000"
-              value={resetOtp}
-              onChange={(e) => setResetOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              className="input-festive text-center font-mono text-2xl font-bold tracking-[0.45em]"
-            />
-            <input
-              type="password"
-              inputMode="numeric"
-              autoComplete="new-password"
-              maxLength={6}
-              required
-              placeholder="New PIN"
-              value={newPin}
-              onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              className="input-festive text-center font-mono text-xl tracking-[0.5em]"
-            />
-            <button type="submit" disabled={loading || resetOtp.length !== 6} className="btn-green w-full">
-              <ShieldCheck className="h-4 w-4" />
-              {loading ? 'Saving…' : 'Save new PIN'}
-            </button>
-          </form>
-        )}
-      </div>
+                <button type="submit" disabled={loading} className="btn-primary mt-2 w-full">
+                  {loading ? 'Sending code…' : 'Continue'}
+                </button>
+              </form>
+            )}
+
+            {tab === 'reset' && resetStep === 'email' && (
+              <form onSubmit={handleResetRequest} className="space-y-6">
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-bottle/75">
+                    Your email
+                  </label>
+                  <input
+                    type="email"
+                    inputMode="email"
+                    autoComplete="email"
+                    required
+                    placeholder="you@gmail.com"
+                    value={resetEmail}
+                    onChange={(e) => setResetEmail(e.target.value)}
+                    className="input-light"
+                  />
+                </div>
+                <button type="submit" disabled={loading} className="btn-primary w-full">
+                  {loading ? 'Sending…' : 'Send code'}
+                </button>
+              </form>
+            )}
+
+            {tab === 'reset' && resetStep === 'confirm' && (
+              <form onSubmit={handleResetConfirm} className="space-y-5">
+                <div className="border-l-2 border-emeraldLux bg-emeraldLux/10 px-3 py-2 text-xs text-bottle">
+                  Code sent to <span className="font-medium">{resetEmail}</span>
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-bottle/75">
+                    Six-digit code
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    required
+                    placeholder="000000"
+                    value={resetOtp}
+                    onChange={(e) => setResetOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    className="input-light text-center font-display text-3xl tracking-[0.4em]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-bottle/75">
+                    New pin (4–6 digits)
+                  </label>
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    autoComplete="new-password"
+                    maxLength={6}
+                    required
+                    placeholder="Four to six digits"
+                    value={newPin}
+                    onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    className="input-light tracking-[0.25em]"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={loading || resetOtp.length !== 6}
+                  className="btn-primary w-full"
+                >
+                  {loading ? 'Saving…' : 'Save new pin'}
+                </button>
+              </form>
+            )}
+
+            {tab !== 'reset' && (
+              <p className="mt-5 text-xs font-light text-bottle/65">
+                Sign up, check your email, and answer your invite.
+              </p>
+            )}
+          </div>
+        </section>
+      </main>
     </div>
   );
 }

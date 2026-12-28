@@ -1,13 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Crown, Trophy } from 'lucide-react';
 import { apiCall } from '../api/client';
 import { bottleMeta, rideMeta } from '../config/gameContent';
 import { getCachedPhoto, setCachedPhoto } from '../utils/photoCache';
 import FestiveEffects from './FestiveEffects';
 
 /**
- * Live leaderboard with zero PII (no phones, emails, or allergies).
- * - Distinct animations for 1st (crown + fireworks), 2nd (silver shimmer), 3rd (bronze glow).
+ * Editorial hairline leaderboard with zero PII (no phones, emails, or allergies).
+ * - Distinct framing for 1st (crimson bar + crown line), 2nd (soft white bar), 3rd (emerald bar).
  * - Smooth climb animation when `highlightUserId` is set after a try.
  */
 export default function Leaderboard({
@@ -64,31 +63,30 @@ export default function Leaderboard({
   const hasChampion = Boolean(top3[0]);
 
   return (
-    <div className="relative space-y-4">
-      {hasChampion && projector && <FestiveEffects mode="finale" />}
+    <div className="relative space-y-6">
+      {hasChampion && projector && <FestiveEffects mode="barrage" />}
 
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Trophy className={projector ? 'h-7 w-7 text-amber-300' : 'h-5 w-5 text-mint'} />
-          <h2 className={`font-display font-extrabold text-white ${projector ? 'text-3xl' : 'text-xl'}`}>
-            Leaderboard
-          </h2>
-        </div>
+      <div className="flex items-baseline justify-between border-b border-white/20 pb-3">
+        <h2
+          className={`font-display font-normal text-white ${
+            projector ? 'text-4xl' : 'text-2xl'
+          }`}
+        >
+          Leaderboard
+        </h2>
         {frozen && (
-          <span className="rounded-full border border-white/30 bg-white/15 px-3 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-white">
-            Final • Frozen
-          </span>
+          <span className="text-xs font-light text-white/75">Final · Frozen</span>
         )}
       </div>
 
       {!rows.length ? (
-        <div className="glass rounded-3xl p-8 text-center text-sm text-white/65">
-          No scores yet — be the first on the road!
+        <div className="border-b border-white/15 py-10 text-center text-sm font-light text-white/65">
+          No scores yet — be the first on the road.
         </div>
       ) : (
         <>
-          {/* Podium (distinct 1st / 2nd / 3rd styling & animation) */}
-          <div className="grid grid-cols-3 items-end gap-2 md:gap-4">
+          {/* Podium (sharp architectural blocks, distinct 1st / 2nd / 3rd rules) */}
+          <div className="grid grid-cols-3 items-end gap-3 md:gap-5">
             {[top3[1], top3[0], top3[2]].map((entry, slotIdx) => {
               if (!entry) return <div key={`empty-${slotIdx}`} />;
               const isFirst = entry.rank === 1;
@@ -101,58 +99,68 @@ export default function Leaderboard({
               return (
                 <div
                   key={entry.userId}
-                  className={`relative flex flex-col items-center rounded-3xl border p-3 text-center transition-all duration-700 ${
+                  className={`relative flex flex-col items-center border bg-bottleDark/90 px-3 text-center transition-all duration-700 ${
                     climbing && isMe ? 'translate-y-24 opacity-0' : 'translate-y-0 opacity-100'
                   } ${
                     isFirst
-                      ? 'border-amber-300/80 bg-gradient-to-b from-amber-400/25 via-festiveRed/25 to-pine/95 pb-5 pt-6 shadow-[0_0_38px_rgba(250,204,21,0.45)]'
+                      ? 'border-white/40 border-t-4 border-t-crimson pb-6 pt-7'
                       : isSecond
-                        ? 'border-slate-200/70 bg-gradient-to-b from-slate-200/20 to-pine/90 pb-4 pt-4 shadow-[0_0_24px_rgba(226,232,240,0.3)]'
-                        : 'border-orange-400/60 bg-gradient-to-b from-orange-500/20 to-pine/90 pb-3 pt-4 shadow-[0_0_20px_rgba(251,146,60,0.28)]'
+                        ? 'border-white/25 border-t-2 border-t-white pb-5 pt-5'
+                        : 'border-white/25 border-t-2 border-t-emeraldLux pb-4 pt-5'
                   }`}
+                  style={{ borderRadius: '2px' }}
                 >
-                  {isFirst && (
-                    <Crown className="mb-1 h-7 w-7 animate-float-slow text-amber-300 drop-shadow-[0_0_10px_rgba(251,191,36,0.9)]" />
-                  )}
-                  <div className="mb-1 font-mono text-[11px] font-extrabold text-white/90">
-                    #{entry.rank}
+                  <div className="mb-2 font-display text-xs italic text-white/80">
+                    {isFirst ? 'Champion · 1' : `#${entry.rank}`}
                   </div>
                   {photo ? (
                     <img
                       src={photo}
                       alt={entry.username}
-                      className={`rounded-full object-cover ${
+                      className={`border object-cover ${
                         isFirst
-                          ? 'h-16 w-16 border-2 border-amber-300 md:h-20 md:w-20'
-                          : 'h-12 w-12 border-2 border-white/60 md:h-16 md:w-16'
+                          ? 'h-16 w-16 border-white/70 md:h-20 md:w-20'
+                          : 'h-12 w-12 border-white/40 md:h-16 md:w-16'
                       }`}
+                      style={{ borderRadius: '2px' }}
                     />
                   ) : (
                     <div
-                      className={`flex items-center justify-center rounded-full bg-white/15 font-display font-extrabold text-white ${
-                        isFirst ? 'h-16 w-16 text-xl md:h-20 md:w-20' : 'h-12 w-12 text-base md:h-16 md:w-16'
+                      className={`flex items-center justify-center border font-display text-white ${
+                        isFirst
+                          ? 'h-16 w-16 border-white/70 bg-crimson text-xl md:h-20 md:w-20'
+                          : 'h-12 w-12 border-white/40 bg-emeraldLux text-base md:h-16 md:w-16'
                       }`}
+                      style={{ borderRadius: '2px' }}
                     >
-                      {entry.username.slice(0, 2).toUpperCase()}
+                      {entry.username.slice(0, 2)}
                     </div>
                   )}
-                  <div className={`mt-2 w-full truncate font-bold text-white ${projector ? 'text-base' : 'text-xs'}`}>
+                  <div
+                    className={`mt-2.5 w-full truncate font-normal text-white ${
+                      projector ? 'text-base' : 'text-xs'
+                    }`}
+                  >
                     @{entry.username}
                   </div>
-                  <div className={`font-mono font-extrabold text-mint ${isFirst ? 'text-xl md:text-2xl' : 'text-base md:text-xl'}`}>
+                  <div
+                    className={`mt-0.5 font-display font-normal tabular-nums text-white ${
+                      isFirst ? 'text-2xl md:text-3xl' : 'text-xl md:text-2xl'
+                    }`}
+                  >
                     {entry.score}
                   </div>
-                  <div className="mt-1 text-xs opacity-90">
-                    {ride.emoji} {bottle.emoji}
+                  <div className="mt-1 text-[11px] font-light text-white/65">
+                    {ride.short} · {bottle.short}
                   </div>
                 </div>
               );
             })}
           </div>
 
-          {/* Remaining ranks */}
+          {/* Remaining ranks — hairline horizontal rules */}
           {rest.length > 0 && (
-            <div className="space-y-2">
+            <div className="divide-y divide-white/15 border-t border-white/20">
               {rest.map((entry) => {
                 const ride = rideMeta(entry.ride);
                 const bottle = bottleMeta(entry.bottle);
@@ -161,39 +169,47 @@ export default function Leaderboard({
                 return (
                   <div
                     key={entry.userId}
-                    className={`flex items-center justify-between gap-3 rounded-2xl border px-3.5 py-2.5 transition-all duration-700 ${
-                      climbing && isMe ? 'translate-y-28 opacity-0' : 'translate-y-0 opacity-100'
-                    } ${
-                      isMe
-                        ? 'border-mint bg-festiveGreen/25 shadow-glowGreen'
-                        : 'border-white/15 bg-pine/75'
-                    }`}
+                    className={`flex items-center justify-between gap-3 px-2 py-3 transition-all duration-700 ${
+                      climbing && isMe ? 'translate-y-24 opacity-0' : 'translate-y-0 opacity-100'
+                    } ${isMe ? 'border-l-2 border-crimson bg-bottleDark/90 pl-3' : ''}`}
                   >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <span className="w-7 font-mono text-sm font-extrabold text-white/75">
-                        #{entry.rank}
+                    <div className="flex min-w-0 items-center gap-3.5">
+                      <span className="w-7 font-display text-sm tabular-nums text-white/65">
+                        {entry.rank}
                       </span>
                       {photo ? (
                         <img
                           src={photo}
                           alt={entry.username}
-                          className="h-9 w-9 rounded-full border border-white/25 object-cover"
+                          className="h-9 w-9 border border-white/30 object-cover"
+                          style={{ borderRadius: '2px' }}
                         />
                       ) : (
-                        <div className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 font-sans text-xs font-bold text-white">
-                          {entry.username.slice(0, 2).toUpperCase()}
+                        <div
+                          className="flex h-9 w-9 items-center justify-center border border-white/25 bg-pine font-display text-xs text-white"
+                          style={{ borderRadius: '2px' }}
+                        >
+                          {entry.username.slice(0, 2)}
                         </div>
                       )}
                       <div className="min-w-0">
-                        <div className={`truncate font-bold text-white ${projector ? 'text-lg' : 'text-sm'}`}>
+                        <div
+                          className={`truncate font-normal text-white ${
+                            projector ? 'text-lg' : 'text-sm'
+                          }`}
+                        >
                           @{entry.username}
                         </div>
-                        <div className="font-mono text-[10px] text-white/60">
-                          {ride.emoji} {ride.short} • {bottle.emoji} {bottle.short}
+                        <div className="text-xs font-light text-white/60">
+                          {ride.short} · {bottle.short}
                         </div>
                       </div>
                     </div>
-                    <div className={`font-mono font-extrabold text-mint ${projector ? 'text-2xl' : 'text-lg'}`}>
+                    <div
+                      className={`font-display font-normal tabular-nums text-white ${
+                        projector ? 'text-3xl' : 'text-xl'
+                      }`}
+                    >
                       {entry.score}
                     </div>
                   </div>

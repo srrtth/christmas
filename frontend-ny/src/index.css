@@ -10,20 +10,16 @@
 
 html,
 body {
-  background-color: #06130e;
-  color: #ffffff;
+  background-color: #06281f;
+  color: #f3f0e9;
   min-height: 100%;
   overscroll-behavior-y: none;
   -webkit-tap-highlight-color: transparent;
 }
 
 body {
-  font-family: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  background-image:
-    radial-gradient(ellipse 75% 50% at 18% -5%, rgba(220, 38, 38, 0.22), transparent 58%),
-    radial-gradient(ellipse 70% 45% at 85% 15%, rgba(22, 163, 74, 0.22), transparent 58%),
-    radial-gradient(ellipse 65% 45% at 50% 95%, rgba(255, 255, 255, 0.06), transparent 60%);
-  background-attachment: fixed;
+  font-family: 'Jost', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  background-color: #06281f;
 }
 
 input,
@@ -47,46 +43,68 @@ a,
 }
 
 @layer components {
+  /* Editorial flat hairline surfaces — zero frosted glass, zero heavy shadows */
+  .lux-panel {
+    background-color: #06281f;
+    border-top: 1px solid rgba(255, 255, 255, 0.22);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.22);
+  }
+
+  .lux-light {
+    background-color: rgba(228, 226, 217, 0.94);
+    color: #06281f;
+    border: 1px solid rgba(243, 240, 233, 0.3);
+    border-top: 2px solid rgba(31, 122, 85, 0.55);
+    border-radius: 2px;
+  }
+
+  .lux-rule {
+    border-color: rgba(255, 255, 255, 0.22);
+  }
+
+  /* Legacy alias mapped to clean flat surface so no screen looks frosted/boxed */
   .glass {
-    background: rgba(11, 31, 23, 0.78);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
-    border: 1px solid rgba(255, 255, 255, 0.16);
+    background-color: rgba(6, 40, 31, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 2px;
   }
 
   .glass-strong {
-    background: rgba(8, 22, 17, 0.92);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
-    border: 1px solid rgba(255, 255, 255, 0.2);
+    background-color: #052019;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    border-radius: 2px;
   }
 
-  .btn-green {
-    @apply inline-flex items-center justify-center gap-2 rounded-2xl bg-festiveGreen px-5 py-3.5 font-sans text-base font-bold text-white shadow-glowGreen transition-transform duration-75 hover:bg-green-500 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50;
-  }
-
+  .btn-primary,
   .btn-red {
-    @apply inline-flex items-center justify-center gap-2 rounded-2xl bg-festiveRed px-5 py-3.5 font-sans text-base font-bold text-white shadow-glowRed transition-transform duration-75 hover:bg-red-500 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 bg-crimson px-6 py-3.5 font-sans text-[15px] font-medium tracking-wide text-white transition-opacity duration-150 hover:opacity-90 active:opacity-80 disabled:cursor-not-allowed disabled:opacity-45;
+    border-radius: 2px;
+  }
+
+  .btn-secondary,
+  .btn-green {
+    @apply inline-flex items-center justify-center gap-2 bg-emeraldLux px-6 py-3.5 font-sans text-[15px] font-medium tracking-wide text-white transition-opacity duration-150 hover:opacity-90 active:opacity-80 disabled:cursor-not-allowed disabled:opacity-45;
+    border-radius: 2px;
   }
 
   .btn-white {
-    @apply inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3.5 font-sans text-base font-bold text-evergreen shadow-glowWhite transition-transform duration-75 hover:bg-white/90 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 bg-softWhite px-6 py-3.5 font-sans text-[15px] font-medium tracking-wide text-bottle transition-opacity duration-150 hover:opacity-90 active:opacity-80 disabled:cursor-not-allowed disabled:opacity-45;
+    border-radius: 2px;
   }
 
   .btn-ghost {
-    @apply inline-flex items-center justify-center gap-2 rounded-2xl border border-white/25 bg-white/10 px-4 py-3 text-sm font-semibold text-white transition-transform duration-75 hover:bg-white/20 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 border border-white/35 bg-transparent px-4 py-2.5 font-sans text-sm font-normal text-white transition-colors duration-150 hover:border-white hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-45;
+    border-radius: 2px;
   }
 
+  /* Minimal underline inputs */
   .input-festive {
-    @apply w-full rounded-2xl border border-white/25 bg-black/40 px-4 py-3 text-base text-white placeholder:text-white/45 focus:border-mint focus:outline-none focus:ring-2 focus:ring-festiveGreen/40;
+    @apply w-full border-0 border-b border-white/35 bg-transparent px-0 py-2.5 font-sans text-base text-white placeholder:text-white/45 focus:border-white focus:outline-none;
+    border-radius: 0;
   }
-}
 
-@media (prefers-reduced-motion: reduce) {
-  .animate-float-slow,
-  .animate-pop-in,
-  .animate-tap-bounce,
-  .animate-pulse {
-    animation: none !important;
+  .input-light {
+    @apply w-full border-0 border-b border-bottle/30 bg-transparent px-0 py-2.5 font-sans text-base text-bottle placeholder:text-bottle/45 focus:border-bottle focus:outline-none;
+    border-radius: 0;
   }
 }

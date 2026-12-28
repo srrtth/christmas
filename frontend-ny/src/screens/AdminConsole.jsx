@@ -1,18 +1,4 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import {
-  ArrowLeft,
-  Download,
-  Eye,
-  Lock,
-  LogOut,
-  Mail,
-  MonitorPlay,
-  RefreshCw,
-  Search,
-  Send,
-  Shield,
-  Users,
-} from 'lucide-react';
 import { apiCall, getAdminToken, setAdminToken } from '../api/client';
 import AdminGamePanel from '../components/AdminGamePanel';
 
@@ -20,7 +6,11 @@ function formatIst(iso) {
   if (!iso) return '—';
   const d = new Date(iso);
   if (isNaN(d.getTime())) return iso;
-  return d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
+  return d.toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
 }
 
 function downloadText(filename, content, mime) {
@@ -39,7 +29,7 @@ export default function AdminConsole({ onBack, onOpenProjector, onToast }) {
   const [authed, setAuthed] = useState(Boolean(getAdminToken()));
   const [adminUser, setAdminUser] = useState('admin');
   const [adminPassword, setAdminPassword] = useState('');
-  const [activeTab, setActiveTab] = useState('guests'); // 'guests' | 'emails'
+  const [activeTab, setActiveTab] = useState('guests'); // 'guests' | 'emails' | 'game'
   const [loading, setLoading] = useState(false);
 
   const [dashboard, setDashboard] = useState(null);
@@ -279,481 +269,522 @@ export default function AdminConsole({ onBack, onOpenProjector, onToast }) {
 
   if (!authed) {
     return (
-      <div className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center px-5 py-10 safe-top safe-bottom">
-        <button
-          type="button"
-          onClick={onBack}
-          className="mb-4 inline-flex items-center gap-1.5 self-start text-sm text-white/60 hover:text-white"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Back to app
-        </button>
+      <div className="min-h-screen bg-bottle text-white safe-top safe-bottom">
+        <header className="mx-auto flex max-w-6xl items-center justify-between border-b border-white/20 px-6 py-5 md:px-12">
+          <span className="font-display text-lg text-white">Sree Eshwara Nilayam</span>
+          <button
+            type="button"
+            onClick={onBack}
+            className="border-b border-white/40 pb-0.5 text-sm font-light text-white hover:border-white"
+          >
+            Back to app
+          </button>
+        </header>
 
-        <div className="glass rounded-[28px] p-6">
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-mint">
-            <Shield className="h-4 w-4" />
-            Admin
-          </div>
-          <h1 className="mt-2 font-display text-2xl font-extrabold text-white">
-            Admin sign in
-          </h1>
-          <form onSubmit={handleAdminLogin} className="mt-5 space-y-3.5">
-            <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-white/75">
-                Username / Email
-              </label>
-              <input
-                type="text"
-                autoComplete="username"
-                required
-                value={adminUser}
-                onChange={(e) => setAdminUser(e.target.value)}
-                className="input-festive"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-white/75">
-                Password
-              </label>
-              <input
-                type="password"
-                autoComplete="current-password"
-                required
-                value={adminPassword}
-                onChange={(e) => setAdminPassword(e.target.value)}
-                className="input-festive font-mono"
-              />
-            </div>
-            <button type="submit" disabled={loading} className="btn-green w-full">
-              <Lock className="h-4 w-4" />
-              {loading ? 'Checking…' : 'Sign in'}
-            </button>
-          </form>
-        </div>
+        <main className="mx-auto flex min-h-[calc(100vh-73px)] max-w-md flex-col justify-center px-5 py-10">
+          <p className="text-sm font-light text-white/75">Admin</p>
+          <h1 className="mt-2 font-display text-4xl font-normal text-white">Admin sign in</h1>
+
+          <section className="lux-light mt-7 p-7">
+            <form onSubmit={handleAdminLogin} className="space-y-6">
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-bottle/75">
+                  Username or email
+                </label>
+                <input
+                  type="text"
+                  autoComplete="username"
+                  required
+                  value={adminUser}
+                  onChange={(e) => setAdminUser(e.target.value)}
+                  className="input-light"
+                />
+              </div>
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-bottle/75">
+                  Password
+                </label>
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  value={adminPassword}
+                  onChange={(e) => setAdminPassword(e.target.value)}
+                  className="input-light"
+                />
+              </div>
+              <button type="submit" disabled={loading} className="btn-primary w-full">
+                {loading ? 'Checking…' : 'Sign in'}
+              </button>
+            </form>
+          </section>
+        </main>
       </div>
     );
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5 px-4 py-6 safe-top safe-bottom md:px-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <button type="button" onClick={onBack} className="btn-ghost px-3 py-2 text-xs">
-            <ArrowLeft className="h-4 w-4" />
+    <div className="min-h-screen bg-bottle text-white safe-top safe-bottom">
+      {/* Top editorial bar */}
+      <header className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 border-b border-white/20 px-6 py-5 md:px-10">
+        <div className="flex items-center gap-5">
+          <button
+            type="button"
+            onClick={onBack}
+            className="border-b border-white/40 pb-0.5 text-sm font-light text-white hover:border-white"
+          >
             App
           </button>
           <div>
-            <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-gold">
-              Admin Console • Role: admin
-            </div>
-            <h1 className="font-display text-2xl font-extrabold text-white">
-              {dashboard?.config?.appName || 'New Year Party'}
+            <p className="text-xs font-light text-white/65">Admin console</p>
+            <h1 className="font-display text-2xl font-normal text-white">
+              {dashboard?.config?.appName || 'New Year 2027'}
             </h1>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={onOpenProjector} className="btn-green px-4 py-2 text-xs">
-            <MonitorPlay className="h-4 w-4" />
-            Projector View
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="button" onClick={onOpenProjector} className="btn-primary px-4 py-2 text-xs">
+            Projector view
           </button>
-          <button type="button" onClick={loadAll} disabled={loading} className="btn-ghost px-3 py-2 text-xs">
-            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+          <button
+            type="button"
+            onClick={loadAll}
+            disabled={loading}
+            className="btn-ghost px-3 py-2 text-xs"
+          >
+            {loading ? 'Refreshing…' : 'Refresh'}
           </button>
-          <button type="button" onClick={handleAdminLogout} className="btn-ghost px-3 py-2 text-xs">
-            <LogOut className="h-4 w-4" />
+          <button
+            type="button"
+            onClick={handleAdminLogout}
+            className="border-b border-white/40 pb-0.5 text-xs font-light text-white/80 hover:border-white hover:text-white"
+          >
+            Sign out
           </button>
         </div>
-      </div>
+      </header>
 
-      {/* Low Mail Quota Warning */}
-      {typeof dashboard?.stats?.dailyEmailQuotaLeft === 'number' &&
-        dashboard.stats.dailyEmailQuotaLeft < 25 && (
-          <div className="rounded-2xl border border-red-400/60 bg-festiveRed/25 px-4 py-3 text-xs font-semibold text-white">
-            Low daily email quota: only <strong>{dashboard.stats.dailyEmailQuotaLeft}</strong>{' '}
-            {dashboard.stats.emailProvider} email(s) left today. Set <code>EMAIL_PROVIDER=resend</code>{' '}
-            in Apps Script Properties if you need more than 100/day.
-          </div>
-        )}
+      <main className="mx-auto max-w-6xl space-y-8 px-6 py-8 md:px-10">
+        {/* Low Mail Quota Warning */}
+        {typeof dashboard?.stats?.dailyEmailQuotaLeft === 'number' &&
+          dashboard.stats.dailyEmailQuotaLeft < 25 && (
+            <div className="border-l-2 border-crimson bg-bottleDark px-4 py-3 text-xs text-white">
+              Low daily email quota: only <strong>{dashboard.stats.dailyEmailQuotaLeft}</strong>{' '}
+              {dashboard.stats.emailProvider} email(s) left today. Set{' '}
+              <code>EMAIL_PROVIDER=resend</code> in Apps Script Properties if you need more than
+              100/day.
+            </div>
+          )}
 
-      {/* KPI Strip */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
-        {[
-          { label: 'Total', value: dashboard?.stats?.totalAccounts ?? 0 },
-          { label: 'Complete', value: dashboard?.stats?.registeredComplete ?? 0 },
-          { label: 'Confirmed', value: dashboard?.stats?.confirmed ?? 0 },
-          { label: 'Declined', value: dashboard?.stats?.declined ?? 0 },
-          { label: 'Unanswered', value: dashboard?.stats?.unanswered ?? 0 },
-          { label: 'Mail Quota', value: dashboard?.stats?.dailyEmailQuotaLeft ?? '—' },
-        ].map((s) => (
-          <div key={s.label} className="glass rounded-2xl p-3.5 text-center">
-            <div className="font-mono text-2xl font-bold text-white">{s.value}</div>
-            <div className="text-[10px] uppercase tracking-wider text-white/50">{s.label}</div>
-          </div>
-        ))}
-      </div>
-
-      {/* Tabs */}
-      <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={() => setActiveTab('guests')}
-          className={`inline-flex items-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-bold transition ${
-            activeTab === 'guests' ? 'bg-festiveGreen text-white' : 'bg-white/10 text-white/80 hover:bg-white/15'
-          }`}
-        >
-          <Users className="h-4 w-4" />
-          Guests ({guests.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('emails')}
-          className={`inline-flex items-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-bold transition ${
-            activeTab === 'emails' ? 'bg-festiveRed text-white' : 'bg-white/10 text-white/80 hover:bg-white/15'
-          }`}
-        >
-          <Mail className="h-4 w-4" />
-          Emails
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('game')}
-          className={`inline-flex items-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-bold transition ${
-            activeTab === 'game' ? 'bg-white text-evergreen' : 'bg-white/10 text-white/80 hover:bg-white/15'
-          }`}
-        >
-          Game &amp; Updates
-        </button>
-      </div>
-
-      {activeTab === 'guests' && (
-        <div className="glass space-y-4 rounded-[28px] p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-1 flex-wrap items-center gap-2">
-              <div className="relative min-w-[220px] flex-1">
-                <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-white/40" />
-                <input
-                  type="search"
-                  placeholder="Search username, email, phone…"
-                  value={guestQuery}
-                  onChange={(e) => setGuestQuery(e.target.value)}
-                  className="input-obsidian py-2 pl-9 text-sm"
-                />
+        {/* KPI hairline strip */}
+        <section className="grid grid-cols-2 gap-6 border-b border-white/20 pb-8 md:grid-cols-6">
+          {[
+            { label: 'Total', value: dashboard?.stats?.totalAccounts ?? 0 },
+            { label: 'Complete', value: dashboard?.stats?.registeredComplete ?? 0 },
+            { label: 'Confirmed', value: dashboard?.stats?.confirmed ?? 0 },
+            { label: 'Declined', value: dashboard?.stats?.declined ?? 0 },
+            { label: 'Unanswered', value: dashboard?.stats?.unanswered ?? 0 },
+            { label: 'Mail quota', value: dashboard?.stats?.dailyEmailQuotaLeft ?? '—' },
+          ].map((s) => (
+            <div key={s.label}>
+              <div className="font-display text-4xl font-normal tabular-nums text-white">
+                {s.value}
               </div>
-              <select
-                value={guestFilter}
-                onChange={(e) => setGuestFilter(e.target.value)}
-                className="input-obsidian w-auto py-2 text-sm"
-              >
-                <option value="all">All statuses</option>
-                <option value="confirmed">Confirmed</option>
-                <option value="declined">Declined</option>
-                <option value="unanswered">Unanswered</option>
-                <option value="pending_photo">Pending photo</option>
-              </select>
+              <div className="mt-1 text-xs font-light text-white/65">{s.label}</div>
             </div>
-            <div className="flex gap-2">
-              <button type="button" onClick={() => handleExport('csv')} className="btn-ghost px-3 py-2 text-xs">
-                <Download className="h-3.5 w-3.5" /> CSV
-              </button>
-              <button type="button" onClick={() => handleExport('json')} className="btn-ghost px-3 py-2 text-xs">
-                <Download className="h-3.5 w-3.5" /> JSON
-              </button>
-            </div>
-          </div>
+          ))}
+        </section>
 
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-left text-sm">
-              <thead className="border-b border-white/10 font-mono text-[11px] uppercase tracking-wider text-white/45">
-                <tr>
-                  <th className="py-2.5 pr-3">Guest</th>
-                  <th className="py-2.5 pr-3">Contacts</th>
-                  <th className="py-2.5 pr-3">Registration</th>
-                  <th className="py-2.5 pr-3">RSVP Status</th>
-                  <th className="py-2.5 pr-3">Act Reached</th>
-                  <th className="py-2.5">Updated (IST)</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/5">
-                {guests.map((g) => {
-                  const thumb = thumbCache[g.id];
-                  return (
-                    <tr key={g.id} className="align-middle hover:bg-white/[0.03]">
-                      <td className="py-3 pr-3">
-                        <div className="flex items-center gap-3">
-                          {thumb && thumb.startsWith('data:') ? (
-                            <img
-                              src={thumb}
-                              alt={g.username}
-                              className="h-10 w-10 rounded-full border border-white/20 object-cover"
-                            />
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => loadThumb(g.id)}
-                              disabled={!g.hasPhoto || thumb === 'loading'}
-                              className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-white/10 font-mono text-[10px] text-gold hover:bg-white/20 disabled:opacity-40"
-                              title={g.hasPhoto ? 'Load photo' : 'No photo'}
-                            >
-                              {thumb === 'loading' ? '…' : g.username.slice(0, 2).toUpperCase()}
-                            </button>
-                          )}
-                          <div>
-                            <div className="font-bold text-white">@{g.username}</div>
-                            <div className="font-mono text-[10px] text-white/40">{g.id}</div>
+        {/* Underline navigation tabs */}
+        <nav className="flex gap-8 border-b border-white/20 text-sm">
+          {[
+            { id: 'guests', label: `Guests (${guests.length})` },
+            { id: 'emails', label: 'Emails' },
+            { id: 'game', label: 'Game & updates' },
+          ].map((tabItem) => (
+            <button
+              key={tabItem.id}
+              type="button"
+              onClick={() => setActiveTab(tabItem.id)}
+              className={`-mb-px pb-3 transition-colors ${
+                activeTab === tabItem.id
+                  ? 'border-b-2 border-crimson font-medium text-white'
+                  : 'font-light text-white/65 hover:text-white'
+              }`}
+            >
+              {tabItem.label}
+            </button>
+          ))}
+        </nav>
+
+        {activeTab === 'guests' && (
+          <section className="space-y-6">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div className="flex flex-1 flex-wrap items-end gap-4">
+                <div className="min-w-[220px] flex-1">
+                  <label className="mb-1 block text-xs font-light text-white/65">Search</label>
+                  <input
+                    type="search"
+                    placeholder="Username, email, phone…"
+                    value={guestQuery}
+                    onChange={(e) => setGuestQuery(e.target.value)}
+                    className="input-festive py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-light text-white/65">Status</label>
+                  <select
+                    value={guestFilter}
+                    onChange={(e) => setGuestFilter(e.target.value)}
+                    className="border-0 border-b border-white/35 bg-bottle py-2 pr-6 text-sm text-white focus:border-white focus:outline-none"
+                    style={{ borderRadius: 0 }}
+                  >
+                    <option value="all">All statuses</option>
+                    <option value="confirmed">Confirmed</option>
+                    <option value="declined">Declined</option>
+                    <option value="unanswered">Unanswered</option>
+                    <option value="pending_photo">Pending photo</option>
+                  </select>
+                </div>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleExport('csv')}
+                  className="btn-ghost px-3 py-2 text-xs"
+                >
+                  Export CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleExport('json')}
+                  className="btn-ghost px-3 py-2 text-xs"
+                >
+                  Export JSON
+                </button>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[720px] text-left text-sm">
+                <thead className="border-b border-white/25 text-xs font-light text-white/65">
+                  <tr>
+                    <th className="py-3 pr-3 font-normal">Guest</th>
+                    <th className="py-3 pr-3 font-normal">Contacts</th>
+                    <th className="py-3 pr-3 font-normal">Registration</th>
+                    <th className="py-3 pr-3 font-normal">RSVP</th>
+                    <th className="py-3 pr-3 font-normal">Act reached</th>
+                    <th className="py-3 font-normal">Updated (IST)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/10">
+                  {guests.map((g) => {
+                    const thumb = thumbCache[g.id];
+                    return (
+                      <tr key={g.id} className="align-middle hover:bg-bottleDark/50">
+                        <td className="py-3.5 pr-3">
+                          <div className="flex items-center gap-3">
+                            {thumb && thumb.startsWith('data:') ? (
+                              <img
+                                src={thumb}
+                                alt={g.username}
+                                className="h-10 w-10 border border-white/30 object-cover"
+                                style={{ borderRadius: '2px' }}
+                              />
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => loadThumb(g.id)}
+                                disabled={!g.hasPhoto || thumb === 'loading'}
+                                className="flex h-10 w-10 items-center justify-center border border-white/25 bg-bottleDark font-display text-xs text-white hover:border-white disabled:opacity-45"
+                                style={{ borderRadius: '2px' }}
+                                title={g.hasPhoto ? 'Load photo' : 'No photo'}
+                              >
+                                {thumb === 'loading' ? '…' : g.username.slice(0, 2)}
+                              </button>
+                            )}
+                            <div>
+                              <div className="font-normal text-white">@{g.username}</div>
+                              <div className="text-[11px] font-light text-white/50">{g.id}</div>
+                            </div>
                           </div>
-                        </div>
-                      </td>
-                      <td className="py-3 pr-3 font-mono text-xs text-white/75">
-                        <div>{g.email}</div>
-                        <div className="text-white/50">{g.phone}</div>
-                      </td>
-                      <td className="py-3 pr-3">
-                        <div className="flex flex-col gap-1">
-                          <span
-                            className={`w-fit rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase ${
-                              g.registrationStatus === 'complete'
-                                ? 'bg-festiveGreen/25 text-mint'
-                                : 'bg-white/15 text-white'
+                        </td>
+                        <td className="py-3.5 pr-3 text-xs font-light text-white/85">
+                          <div>{g.email}</div>
+                          <div className="text-white/55">{g.phone}</div>
+                        </td>
+                        <td className="py-3.5 pr-3 text-xs">
+                          <div className="text-white">{g.registrationStatus}</div>
+                          <div
+                            className={`text-[11px] font-light ${
+                              g.emailVerified ? 'text-mint' : 'text-white/55'
                             }`}
                           >
-                            {g.registrationStatus}
-                          </span>
+                            {g.emailVerified ? 'Email verified' : 'Code pending'}
+                          </div>
+                        </td>
+                        <td className="py-3.5 pr-3 text-xs">
                           <span
-                            className={`w-fit font-mono text-[10px] ${
-                              g.emailVerified ? 'text-mint' : 'text-red-300'
-                            }`}
+                            className={
+                              g.rsvpStatus === 'confirmed'
+                                ? 'border-b border-emeraldLux pb-0.5 text-white'
+                                : g.rsvpStatus === 'declined'
+                                  ? 'border-b border-crimson pb-0.5 text-white'
+                                  : 'text-white/70'
+                            }
                           >
-                            {g.emailVerified ? 'email verified' : 'otp pending'}
+                            {g.rsvpStatus}
                           </span>
-                        </div>
-                      </td>
-                      <td className="py-3 pr-3">
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase ${
-                            g.rsvpStatus === 'confirmed'
-                              ? 'bg-emerald-500/20 text-emerald-300'
-                              : g.rsvpStatus === 'declined'
-                                ? 'bg-crimson/20 text-rose-200'
-                                : 'bg-white/10 text-white/75'
-                          }`}
-                        >
-                          {g.rsvpStatus}
-                        </span>
-                      </td>
-                      <td className="py-3 pr-3 font-mono text-xs text-white/80">
-                        Max {g.maxActReached === 4 ? 'Finale' : `Act ${g.maxActReached}`}
-                        <div className="text-[10px] text-white/45">
-                          No: {g.noCounts[1]}/{g.noCounts[2]}/{g.noCounts[3]}
-                        </div>
-                      </td>
-                      <td className="py-3 font-mono text-xs text-white/55">
-                        {formatIst(g.updatedAt)}
+                        </td>
+                        <td className="py-3.5 pr-3 text-xs font-light text-white/85">
+                          <div>Max {g.maxActReached === 4 ? 'Finale' : `Act ${g.maxActReached}`}</div>
+                          <div className="text-[11px] text-white/50">
+                            No: {g.noCounts[1]}/{g.noCounts[2]}/{g.noCounts[3]}
+                          </div>
+                        </td>
+                        <td className="py-3.5 text-xs font-light text-white/65">
+                          {formatIst(g.updatedAt)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {!guests.length && (
+                    <tr>
+                      <td colSpan={6} className="py-10 text-center text-sm font-light text-white/55">
+                        No guests match this filter.
                       </td>
                     </tr>
-                  );
-                })}
-                {!guests.length && (
-                  <tr>
-                    <td colSpan={6} className="py-8 text-center text-sm text-white/45">
-                      No guests match this filter.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {activeTab === 'game' && (
-        <AdminGamePanel onToast={onToast} onAuthError={handleAuthError} />
-      )}
-
-      {activeTab === 'emails' && (
-        <div className="grid gap-5 lg:grid-cols-2">
-          {/* Composer */}
-          <form onSubmit={handleCreateCampaign} className="glass space-y-4 rounded-[28px] p-5">
-            <h2 className="font-display text-lg font-bold text-white">Send Reminder or Custom Email</h2>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-white/55">
-                  Template
-                </label>
-                <select value={template} onChange={(e) => setTemplate(e.target.value)} className="input-obsidian py-2 text-sm">
-                  <option value="reminder">Reminder</option>
-                  <option value="custom">Custom Message</option>
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-white/55">
-                  Audience
-                </label>
-                <select value={audience} onChange={(e) => setAudience(e.target.value)} className="input-obsidian py-2 text-sm">
-                  <option value="all">All guests</option>
-                  <option value="confirmed">Confirmed</option>
-                  <option value="declined">Declined</option>
-                  <option value="unanswered">Not yet answered</option>
-                </select>
-              </div>
+                  )}
+                </tbody>
+              </table>
             </div>
+          </section>
+        )}
 
-            <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-white/55">
-                Subject
-              </label>
-              <input
-                type="text"
-                required
-                maxLength={140}
-                placeholder="e.g., Reminder: Confirm your New Year RSVP!"
-                value={subject}
-                onChange={(e) => setSubject(e.target.value)}
-                className="input-obsidian py-2.5 text-sm"
-              />
-            </div>
+        {activeTab === 'game' && (
+          <AdminGamePanel onToast={onToast} onAuthError={handleAuthError} />
+        )}
 
-            <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-white/55">
-                Message Body (supports {'{{username}}'})
-              </label>
-              <textarea
-                required
-                rows={4}
-                maxLength={4000}
-                placeholder="Hey {{username}}, we are counting down to Dec 31..."
-                value={bodyText}
-                onChange={(e) => setBodyText(e.target.value)}
-                className="input-obsidian py-2.5 text-sm"
-              />
-            </div>
+        {activeTab === 'emails' && (
+          <div className="grid gap-10 lg:grid-cols-2">
+            {/* Composer on crisp soft-white contrast panel */}
+            <form onSubmit={handleCreateCampaign} className="lux-light space-y-5 p-6 md:p-8">
+              <h2 className="font-display text-2xl font-normal text-bottle">
+                Send reminder or message
+              </h2>
 
-            <div className="flex flex-wrap items-center gap-3">
-              <label className="flex items-center gap-2 text-xs text-white/80">
-                <input type="radio" name="sendMode" checked={sendMode === 'now'} onChange={() => setSendMode('now')} />
-                Send Now
-              </label>
-              <label className="flex items-center gap-2 text-xs text-white/80">
-                <input type="radio" name="sendMode" checked={sendMode === 'schedule'} onChange={() => setSendMode('schedule')} />
-                Schedule (IST)
-              </label>
-              {sendMode === 'schedule' && (
-                <input
-                  type="datetime-local"
-                  value={scheduleIst}
-                  onChange={(e) => setScheduleIst(e.target.value)}
-                  className="input-obsidian w-auto py-1.5 text-xs"
-                />
-              )}
-            </div>
-
-            {/* Test send row */}
-            <div className="space-y-2">
-              <div className="flex gap-2">
-                <input
-                  type="email"
-                  placeholder="Test email address…"
-                  value={testEmail}
-                  onChange={(e) => setTestEmail(e.target.value)}
-                  className="input-festive py-2 text-xs"
-                />
-                <button type="button" onClick={handleTestSend} disabled={loading} className="btn-ghost shrink-0 px-3 py-2 text-xs">
-                  Test Send
-                </button>
-                <button type="button" onClick={handlePreview} disabled={loading} className="btn-ghost shrink-0 px-3 py-2 text-xs">
-                  <Eye className="h-3.5 w-3.5" /> Preview
-                </button>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-white/75">
-                <span>Test “No” emails:</span>
-                {[1, 2, 3].map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    disabled={loading}
-                    onClick={() => handleTestNoEmail(n)}
-                    className="rounded-lg bg-festiveRed/30 px-2.5 py-1 font-mono text-[10px] font-bold text-white hover:bg-festiveRed/50"
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-bottle/70">Template</label>
+                  <select
+                    value={template}
+                    onChange={(e) => setTemplate(e.target.value)}
+                    className="w-full border-0 border-b border-bottle/30 bg-transparent py-2 text-sm text-bottle focus:border-bottle focus:outline-none"
+                    style={{ borderRadius: 0 }}
                   >
-                    Step {n}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {preview && (
-              <div className="rounded-2xl border border-white/25 bg-black/40 p-3.5 text-xs">
-                <div className="font-mono text-[10px] uppercase tracking-wider text-mint">
-                  Preview • {preview.recipientCount} recipients
+                    <option value="reminder">Reminder</option>
+                    <option value="custom">Custom message</option>
+                  </select>
                 </div>
-                <div className="mt-1 font-bold text-white">{preview.subject}</div>
-                <pre className="mt-2 whitespace-pre-wrap font-sans text-white/85">{preview.bodyText}</pre>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-bottle/70">Audience</label>
+                  <select
+                    value={audience}
+                    onChange={(e) => setAudience(e.target.value)}
+                    className="w-full border-0 border-b border-bottle/30 bg-transparent py-2 text-sm text-bottle focus:border-bottle focus:outline-none"
+                    style={{ borderRadius: 0 }}
+                  >
+                    <option value="all">All guests</option>
+                    <option value="confirmed">Confirmed</option>
+                    <option value="declined">Declined</option>
+                    <option value="unanswered">Not yet answered</option>
+                  </select>
+                </div>
               </div>
-            )}
 
-            <button type="submit" disabled={loading} className="btn-green w-full">
-              <Send className="h-4 w-4" />
-              {sendMode === 'now' ? 'Send now' : 'Schedule (IST)'}
-            </button>
-          </form>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-bottle/70">Subject</label>
+                <input
+                  type="text"
+                  required
+                  maxLength={140}
+                  placeholder="Reminder: confirm your New Year RSVP"
+                  value={subject}
+                  onChange={(e) => setSubject(e.target.value)}
+                  className="input-light text-sm"
+                />
+              </div>
 
-          {/* Delivery Logs */}
-          <div className="glass space-y-4 rounded-[28px] p-5">
-            <div className="flex items-center justify-between">
-              <h2 className="font-display text-lg font-bold text-white">Delivery Logs</h2>
-              <button type="button" onClick={handleProcessQueueNow} disabled={loading} className="btn-ghost px-3 py-1.5 text-xs">
-                Flush Queue
-              </button>
-            </div>
-            <div className="max-h-[520px] space-y-2 overflow-y-auto pr-1">
-              {emailLogs.map((log) => (
-                <div
-                  key={log.id}
-                  className="rounded-2xl border border-white/10 bg-black/30 p-3 text-xs"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate font-mono font-bold text-white">{log.toEmail}</span>
-                    <span
-                      className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-bold uppercase ${
-                        log.status === 'sent'
-                          ? 'bg-emerald-500/20 text-emerald-300'
-                          : log.status === 'failed'
-                            ? 'bg-crimson/20 text-rose-200'
-                            : 'bg-gold/20 text-gold'
-                      }`}
+              <div>
+                <label className="mb-1 block text-xs font-medium text-bottle/70">
+                  Message body (supports {'{{username}}'})
+                </label>
+                <textarea
+                  required
+                  rows={4}
+                  maxLength={4000}
+                  placeholder="Hey {{username}}, we are counting down to 31 December..."
+                  value={bodyText}
+                  onChange={(e) => setBodyText(e.target.value)}
+                  className="input-light text-sm"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-4 text-xs text-bottle/80">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="radio"
+                    name="sendMode"
+                    checked={sendMode === 'now'}
+                    onChange={() => setSendMode('now')}
+                  />
+                  Send now
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="radio"
+                    name="sendMode"
+                    checked={sendMode === 'schedule'}
+                    onChange={() => setSendMode('schedule')}
+                  />
+                  Schedule (IST)
+                </label>
+                {sendMode === 'schedule' && (
+                  <input
+                    type="datetime-local"
+                    value={scheduleIst}
+                    onChange={(e) => setScheduleIst(e.target.value)}
+                    className="border-b border-bottle/30 bg-transparent py-1 text-xs text-bottle focus:outline-none"
+                  />
+                )}
+              </div>
+
+              {/* Test send row */}
+              <div className="space-y-3 border-t border-bottle/15 pt-4">
+                <div className="flex flex-wrap items-end gap-2">
+                  <input
+                    type="email"
+                    placeholder="Test email address"
+                    value={testEmail}
+                    onChange={(e) => setTestEmail(e.target.value)}
+                    className="input-light flex-1 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleTestSend}
+                    disabled={loading}
+                    className="border border-bottle/35 px-3 py-2 text-xs text-bottle hover:border-bottle"
+                    style={{ borderRadius: '2px' }}
+                  >
+                    Test send
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handlePreview}
+                    disabled={loading}
+                    className="border border-bottle/35 px-3 py-2 text-xs text-bottle hover:border-bottle"
+                    style={{ borderRadius: '2px' }}
+                  >
+                    Preview
+                  </button>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-bottle/70">
+                  <span>Test “No” emails:</span>
+                  {[1, 2, 3].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      disabled={loading}
+                      onClick={() => handleTestNoEmail(n)}
+                      className="border border-crimson/50 px-2.5 py-1 text-xs text-crimson hover:bg-crimson hover:text-white"
+                      style={{ borderRadius: '2px' }}
                     >
-                      {log.status}
-                    </span>
+                      Step {n}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {preview && (
+                <div className="border-l-2 border-emeraldLux bg-ivoryTint p-4 text-xs text-bottle">
+                  <div className="text-[11px] font-medium text-emeraldLux">
+                    Preview · {preview.recipientCount} recipients
                   </div>
-                  <div className="mt-1 text-white/70">
-                    <span className="font-mono text-[10px] uppercase text-white/45">{log.template}</span> •{' '}
-                    {log.subject}
-                  </div>
-                  <div className="mt-1 flex items-center justify-between text-[10px] font-mono text-white/45">
-                    <span>
-                      Attempts: {log.attempts}/{log.maxAttempts} •{' '}
-                      {log.sentAt ? formatIst(log.sentAt) : formatIst(log.scheduledForIso)}
-                    </span>
-                    {log.status !== 'sent' && (
-                      <button
-                        type="button"
-                        onClick={() => handleRetryEmail(log.id)}
-                        className="text-gold hover:underline"
+                  <div className="mt-1 font-display text-base">{preview.subject}</div>
+                  <pre className="mt-2 whitespace-pre-wrap font-sans font-light text-bottle/85">
+                    {preview.bodyText}
+                  </pre>
+                </div>
+              )}
+
+              <button type="submit" disabled={loading} className="btn-primary w-full">
+                {sendMode === 'now' ? 'Send now' : 'Schedule (IST)'}
+              </button>
+            </form>
+
+            {/* Delivery Logs */}
+            <section className="space-y-4">
+              <div className="flex items-baseline justify-between border-b border-white/20 pb-3">
+                <h2 className="font-display text-2xl font-normal text-white">Delivery logs</h2>
+                <button
+                  type="button"
+                  onClick={handleProcessQueueNow}
+                  disabled={loading}
+                  className="border-b border-white/40 pb-0.5 text-xs text-white hover:border-white"
+                >
+                  Flush queue
+                </button>
+              </div>
+              <div className="max-h-[540px] divide-y divide-white/10 overflow-y-auto pr-1">
+                {emailLogs.map((log) => (
+                  <div key={log.id} className="py-3.5 text-xs">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <span className="truncate font-normal text-white">{log.toEmail}</span>
+                      <span
+                        className={`shrink-0 ${
+                          log.status === 'sent'
+                            ? 'text-mint'
+                            : log.status === 'failed'
+                              ? 'text-crimson'
+                              : 'text-white/70'
+                        }`}
                       >
-                        Retry
-                      </button>
+                        {log.status}
+                      </span>
+                    </div>
+                    <div className="mt-1 font-light text-white/75">
+                      {log.template} · {log.subject}
+                    </div>
+                    <div className="mt-1 flex items-center justify-between text-[11px] font-light text-white/50">
+                      <span>
+                        Attempts {log.attempts}/{log.maxAttempts} ·{' '}
+                        {log.sentAt ? formatIst(log.sentAt) : formatIst(log.scheduledForIso)}
+                      </span>
+                      {log.status !== 'sent' && (
+                        <button
+                          type="button"
+                          onClick={() => handleRetryEmail(log.id)}
+                          className="border-b border-white/40 text-white hover:border-white"
+                        >
+                          Retry
+                        </button>
+                      )}
+                    </div>
+                    {log.lastError && (
+                      <div className="mt-1 text-[11px] text-crimson">{log.lastError}</div>
                     )}
                   </div>
-                  {log.lastError && <div className="mt-1 text-[10px] text-rose-300">{log.lastError}</div>}
-                </div>
-              ))}
-              {!emailLogs.length && (
-                <p className="py-8 text-center text-sm text-white/45">No emails queued yet.</p>
-              )}
-            </div>
+                ))}
+                {!emailLogs.length && (
+                  <p className="py-10 text-center text-sm font-light text-white/55">
+                    No emails queued yet.
+                  </p>
+                )}
+              </div>
+            </section>
           </div>
-        </div>
-      )}
+        )}
+      </main>
     </div>
   );
 }

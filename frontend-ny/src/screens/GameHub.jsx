@@ -1,11 +1,14 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Megaphone, Play, RefreshCw, Sparkles } from 'lucide-react';
+import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import { apiCall } from '../api/client';
 import { GAME_CONTENT } from '../config/gameContent';
 import RoadToPartyGame from '../components/RoadToPartyGame';
 import Leaderboard from '../components/Leaderboard';
 import OfficialInviteCard from '../components/OfficialInviteCard';
 import FestiveEffects from '../components/FestiveEffects';
+import LuxuryLoader from '../components/LuxuryLoader';
+import { gameAudio } from '../utils/gameAudio';
+
+const RidePreview3D = React.lazy(() => import('../components/RidePreview3D'));
 
 const PENDING_FINISH_KEY = 'ny_party_pending_game_finish';
 
@@ -38,6 +41,40 @@ export default function GameHub({ state, onExitHome, onToast }) {
   const [activeRun, setActiveRun] = useState(null);
   const [lastRun, setLastRun] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [startingRun, setStartingRun] = useState(false);
+  const [muted, setMuted] = useState(() => gameAudio.isMuted());
+
+  // Stop game music cleanly when leaving GameHub
+  useEffect(() => {
+    return () => {
+      gameAudio.stop();
+    };
+  }, []);
+
+  // Play the trimmed 14s intro during ride/bottle/food selection; stop on results/home
+  useEffect(() => {
+    if (loading || !gameState) return undefined;
+    if (view === 'setup' || view === 'food' || view === 'howto') {
+      gameAudio.preloadMain();
+      gameAudio.playIntro();
+      // Unlock on first user tap if browser blocked autoplay
+      const unlock = () => {
+        if (!gameAudio.isMuted() && (view === 'setup' || view === 'food' || view === 'howto')) {
+          gameAudio.playIntro();
+        }
+      };
+      window.addEventListener('pointerdown', unlock, { once: true });
+      return () => window.removeEventListener('pointerdown', unlock);
+    }
+    if (view === 'after_run' || view === 'home') {
+      gameAudio.stop();
+    }
+    return undefined;
+  }, [loading, gameState, view]);
+
+  function handleToggleMute() {
+    setMuted(gameAudio.toggleMute());
+  }
 
   const loadGameState = useCallback(async () => {
     setLoading(true);
@@ -111,17 +148,26 @@ export default function GameHub({ state, onExitHome, onToast }) {
   }
 
   async function startRun(isPractice) {
+    // Start full track immediately inside the tap handler (plays through the loading screen too!)
+    gameAudio.playMain(13);
     setBusy(true);
+    setStartingRun(true);
     try {
       const res = await apiCall('game.startRun', { ride, bottle, isPractice });
       setActiveRun(res.run);
       setView('playing');
     } catch (err) {
+      gameAudio.playIntro();
       onToast({ type: 'error', message: err.message });
     } finally {
+      setStartingRun(false);
       setBusy(false);
     }
   }
+
+  const handleCrash = useCallback(() => {
+    gameAudio.stop();
+  }, []);
 
   const handleFinishRun = useCallback(
     async (stats) => {
@@ -163,334 +209,384 @@ export default function GameHub({ state, onExitHome, onToast }) {
     [activeRun, onToast]
   );
 
-  if (loading || !gameState) {
-    return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-3 px-4">
-        <Sparkles className="h-9 w-9 animate-float-slow text-mint" />
-        <p className="font-mono text-xs uppercase tracking-[0.18em] text-white/70">Loading game…</p>
-      </div>
-    );
+  if (loading || !gameState || startingRun) {
+    return <LuxuryLoader fullScreen size="lg" label={startingRun ? 'Starting game' : 'Loading game'} />;
   }
 
   const { player, gameConfig, leaderboard, announcements } = gameState;
   const latestAnn = announcements?.[0] || null;
   const olderAnns = announcements?.slice(1) || [];
+  const fireworksMode =
+    view === 'playing' ? 'off' : view === 'home' ? 'barrage' : 'subtle';
 
   return (
-    <div className="relative mx-auto min-h-screen w-full max-w-md px-4 py-5 safe-top safe-bottom">
-      {player.completedAllTries && <FestiveEffects mode="finale" />}
+    <div className="relative min-h-screen w-full overflow-x-clip bg-bottle text-white safe-top safe-bottom">
+      <FestiveEffects mode={fireworksMode} />
 
-      {/* Header */}
-      <div className="relative z-10 mb-4 flex items-center justify-between">
-        <button type="button" onClick={onExitHome} className="btn-ghost px-3 py-1.5 text-xs">
-          <ArrowLeft className="h-3.5 w-3.5" />
+      {/* Minimal hairline header */}
+      <header className="relative z-10 mx-auto flex max-w-2xl items-center justify-between border-b border-white/20 px-5 py-4">
+        <button
+          type="button"
+          onClick={onExitHome}
+          className="border-b border-white/40 pb-0.5 text-sm font-light text-white hover:border-white"
+        >
           Home
         </button>
-        <span className="rounded-full border border-white/25 bg-pine/90 px-3 py-1 font-mono text-[11px] font-bold text-mint">
-          {player.completedAllTries
-            ? 'All 3 done'
-            : `Tries: ${player.triesUsed}/${player.maxTries}`}
-        </span>
-      </div>
-
-      {/* Latest announcement pinned at top */}
-      {latestAnn && view !== 'playing' && (
-        <div className="relative z-10 mb-4 rounded-2xl border border-red-400/50 bg-festiveRed/20 p-3.5">
-          <div className="flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-red-200">
-            <Megaphone className="h-3.5 w-3.5" />
-            Latest update
-          </div>
-          <div className="mt-1 font-bold text-white">{latestAnn.title}</div>
-          <p className="mt-0.5 text-xs leading-relaxed text-white/85">{latestAnn.body}</p>
+        <span className="font-display text-base text-white">Road to the party</span>
+        <div className="flex items-center gap-4">
+          <button
+            type="button"
+            onClick={handleToggleMute}
+            className="border-b border-white/35 pb-0.5 text-xs font-light text-white/85 hover:border-white hover:text-white"
+            aria-label={muted ? 'Unmute game music' : 'Mute game music'}
+          >
+            {muted ? 'Muted' : 'Sound'}
+          </button>
+          <span className="text-xs font-light text-white/80">
+            {player.completedAllTries
+              ? 'All 3 done'
+              : `Tries ${player.triesUsed}/${player.maxTries}`}
+          </span>
         </div>
-      )}
+      </header>
 
-      {/* VIEW: Playing Canvas */}
-      {view === 'playing' && activeRun && (
-        <div className="relative z-10">
+      <main className="relative z-10 mx-auto max-w-2xl px-5 pb-14 pt-6">
+        {/* Latest announcement pinned at top */}
+        {latestAnn && view !== 'playing' && (
+          <div className="mb-6 border-l-2 border-crimson bg-bottleDark/90 px-4 py-3">
+            <div className="text-xs font-light text-white/70">Latest update</div>
+            <div className="mt-0.5 font-display text-lg font-normal text-white">
+              {latestAnn.title}
+            </div>
+            <p className="mt-1 text-xs font-light leading-relaxed text-white/85">
+              {latestAnn.body}
+            </p>
+          </div>
+        )}
+
+        {/* VIEW: Playing Canvas (fireworks off for maximum speed & clarity) */}
+        {view === 'playing' && activeRun && (
           <RoadToPartyGame
             ride={activeRun.ride}
             bottle={activeRun.bottle}
             isPractice={Boolean(activeRun.isPractice)}
+            onCrash={handleCrash}
             onFinish={handleFinishRun}
           />
-        </div>
-      )}
+        )}
 
-      {/* VIEW: Ride & Bottle Setup */}
-      {view === 'setup' && (
-        <div className="glass animate-pop-in relative z-10 space-y-5 rounded-[28px] p-5">
-          <div>
-            <h1 className="font-display text-3xl font-extrabold text-white">{GAME_CONTENT.title}</h1>
-            <p className="mt-1 text-sm text-white/80">{GAME_CONTENT.subtitle}</p>
-          </div>
-
-          {!gameConfig.isOpen && (
-            <div className="rounded-2xl border border-red-400/50 bg-festiveRed/20 p-3 text-xs text-white">
-              The game is paused right now. Check back soon!
+        {/* VIEW: Ride & Bottle Setup */}
+        {view === 'setup' && (
+          <div className="space-y-8">
+            <div className="border-b border-white/20 pb-5">
+              <p className="text-xs font-light text-white/75">Mini-game</p>
+              <h1 className="mt-1 font-display text-4xl font-normal leading-tight text-white">
+                {GAME_CONTENT.title}
+              </h1>
+              <p className="mt-2 text-sm font-light text-white/80">{GAME_CONTENT.subtitle}</p>
+              <p className="mt-3 border-l-2 border-crimson pl-3 text-xs font-normal text-snow">
+                Turn your volume to max for the full experience.
+              </p>
             </div>
-          )}
 
-          <div>
-            <div className="mb-2 font-mono text-xs font-bold uppercase tracking-wider text-mint">
-              1. Pick your ride (same speed)
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              {GAME_CONTENT.rides.map((r) => (
-                <button
-                  key={r.id}
-                  type="button"
-                  onClick={() => setRide(r.id)}
-                  className={`flex flex-col items-center rounded-2xl border px-2 py-3 text-xs font-bold transition active:scale-95 ${
-                    ride === r.id
-                      ? 'border-mint bg-festiveGreen/30 text-white shadow-glowGreen'
-                      : 'border-white/20 bg-black/35 text-white/75'
-                  }`}
+            {!gameConfig.isOpen && (
+              <div className="border-l-2 border-crimson bg-bottleDark px-4 py-3 text-sm font-light text-white">
+                The game is paused right now. Check back soon.
+              </div>
+            )}
+
+            <div>
+              <p className="mb-3 text-xs font-light text-white/75">
+                1. Pick your ride (same speed)
+              </p>
+
+              {/* Live rotating 3D showcase of the selected vehicle */}
+              <div className="mb-4">
+                <Suspense
+                  fallback={
+                    <div className="flex h-52 items-center justify-center border-y border-white/20">
+                      <LuxuryLoader fullScreen={false} size="sm" label="Loading 3D vehicle" />
+                    </div>
+                  }
                 >
-                  <span className="text-2xl">{r.emoji}</span>
-                  <span className="mt-1">{r.short}</span>
-                </button>
-              ))}
+                  <RidePreview3D ride={ride} />
+                </Suspense>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                {GAME_CONTENT.rides.map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => {
+                      setRide(r.id);
+                      gameAudio.playIntro();
+                    }}
+                    className={`border px-3 py-4 text-center text-sm transition-colors ${
+                      ride === r.id
+                        ? 'border-emeraldLux bg-emeraldLux text-white font-medium'
+                        : 'border-white/25 bg-bottleDark/70 text-white/80 hover:border-white/60'
+                    }`}
+                    style={{ borderRadius: '2px' }}
+                  >
+                    {r.short}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
 
-          <div>
-            <div className="mb-2 font-mono text-xs font-bold uppercase tracking-wider text-mint">
-              2. Party supplies to collect
+            <div>
+              <p className="mb-3 text-xs font-light text-white/75">
+                2. Party supplies to collect
+              </p>
+              <div className="grid grid-cols-2 gap-3">
+                {GAME_CONTENT.bottles.map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => {
+                      setBottle(b.id);
+                      gameAudio.playIntro();
+                    }}
+                    className={`border p-4 text-left transition-colors ${
+                      bottle === b.id
+                        ? 'border-emeraldLux bg-emeraldLux text-white'
+                        : 'border-white/25 bg-bottleDark/70 text-white/85 hover:border-white/60'
+                    }`}
+                    style={{ borderRadius: '2px' }}
+                  >
+                    <div className="text-sm font-medium">{b.label}</div>
+                    <div
+                      className={`mt-1 text-xs font-light ${
+                        bottle === b.id ? 'text-white/85' : 'text-white/60'
+                      }`}
+                    >
+                      {b.note}
+                    </div>
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              {GAME_CONTENT.bottles.map((b) => (
-                <button
-                  key={b.id}
-                  type="button"
-                  onClick={() => setBottle(b.id)}
-                  className={`flex flex-col items-center rounded-2xl border p-3 text-center transition active:scale-95 ${
-                    bottle === b.id
-                      ? 'border-mint bg-festiveGreen/30 text-white shadow-glowGreen'
-                      : 'border-white/20 bg-black/35 text-white/75'
-                  }`}
-                >
-                  <span className="text-2xl">{b.emoji}</span>
-                  <span className="mt-1 text-xs font-bold">{b.label}</span>
-                  <span className="mt-0.5 text-[10px] text-white/60">{b.note}</span>
-                </button>
-              ))}
-            </div>
-          </div>
 
-          <button
-            type="button"
-            disabled={busy || (!player.preferencesSaved ? false : !gameConfig.isOpen)}
-            onClick={() => {
-              if (!player.preferencesSaved) setView('food');
-              else if (!player.practiceCompleted) setView('howto');
-              else startRun(false);
-            }}
-            className="btn-green w-full"
-          >
-            <Play className="h-4 w-4" />
-            {!player.preferencesSaved
-              ? 'Next: Food & allergies'
-              : !player.practiceCompleted
-                ? 'Next: How to play'
-                : `Start Try ${player.triesUsed + 1} of ${player.maxTries}`}
-          </button>
-
-          {leaderboard.length > 0 && (
-            <div className="pt-2">
-              <Leaderboard rows={leaderboard} frozen={gameConfig.leaderboardFrozen} />
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* VIEW: One-time Food & Allergies */}
-      {view === 'food' && (
-        <form onSubmit={handleSaveFood} className="glass animate-pop-in relative z-10 space-y-5 rounded-[28px] p-5">
-          <div>
-            <h2 className="font-display text-2xl font-extrabold text-white">Quick food check</h2>
-            <p className="mt-1 text-xs text-white/70">
-              Asked once. Allergies stay private (admin only, never on the leaderboard).
-            </p>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            {GAME_CONTENT.foods.map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => setFood(f.id)}
-                className={`rounded-2xl border p-4 text-center font-bold transition ${
-                  food === f.id
-                    ? 'border-mint bg-festiveGreen/30 text-white shadow-glowGreen'
-                    : 'border-white/20 bg-black/35 text-white/75'
-                }`}
-              >
-                <div className="text-2xl">{f.emoji}</div>
-                <div className="mt-1 text-sm">{f.label}</div>
-              </button>
-            ))}
-          </div>
-
-          <div className="space-y-2.5">
-            <div className="font-mono text-xs font-bold uppercase tracking-wider text-mint">
-              Any allergies?
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setAllergyNone(true);
-                  setAllergyPresets([]);
-                  setAllergyOther('');
-                }}
-                className={`rounded-full border px-3 py-1.5 text-xs font-bold ${
-                  allergyNone
-                    ? 'border-mint bg-festiveGreen/40 text-white'
-                    : 'border-white/20 bg-black/35 text-white/75'
-                }`}
-              >
-                None
-              </button>
-              {GAME_CONTENT.allergyPresets.map((item) => (
-                <button
-                  key={item}
-                  type="button"
-                  onClick={() => toggleAllergyPreset(item)}
-                  className={`rounded-full border px-3 py-1.5 text-xs font-bold ${
-                    !allergyNone && allergyPresets.includes(item)
-                      ? 'border-red-300 bg-festiveRed/45 text-white'
-                      : 'border-white/20 bg-black/35 text-white/75'
-                  }`}
-                >
-                  {item}
-                </button>
-              ))}
-            </div>
-            <input
-              type="text"
-              maxLength={240}
-              placeholder="Other allergies (optional)…"
-              value={allergyOther}
-              onChange={(e) => {
-                setAllergyOther(e.target.value);
-                if (e.target.value.trim()) setAllergyNone(false);
-              }}
-              className="input-festive py-2.5 text-sm"
-            />
-          </div>
-
-          <button type="submit" disabled={busy} className="btn-green w-full">
-            {busy ? 'Saving…' : 'Save & continue'}
-          </button>
-        </form>
-      )}
-
-      {/* VIEW: How to play + 1 unscored practice run */}
-      {view === 'howto' && (
-        <div className="glass animate-pop-in relative z-10 space-y-4 rounded-[28px] p-5">
-          <h2 className="font-display text-2xl font-extrabold text-white">How to play</h2>
-          <ul className="space-y-2 text-sm text-white/90">
-            {GAME_CONTENT.howToPlay.map((line) => (
-              <li key={line} className="flex gap-2 rounded-xl bg-black/30 px-3 py-2">
-                <span className="text-mint">•</span>
-                <span>{line}</span>
-              </li>
-            ))}
-          </ul>
-          <div className="space-y-2 pt-1">
             <button
               type="button"
-              disabled={busy}
-              onClick={() => startRun(true)}
-              className="btn-white w-full"
+              disabled={busy || (!player.preferencesSaved ? false : !gameConfig.isOpen)}
+              onClick={() => {
+                if (!player.preferencesSaved) setView('food');
+                else if (!player.practiceCompleted) setView('howto');
+                else startRun(false);
+              }}
+              className="btn-primary w-full py-4"
             >
-              Try practice run (unscored)
+              {!player.preferencesSaved
+                ? 'Next: Food & allergies'
+                : !player.practiceCompleted
+                  ? 'Next: How to play'
+                  : `Start try ${player.triesUsed + 1} of ${player.maxTries}`}
             </button>
-            {gameConfig.isOpen && (
+
+            {leaderboard.length > 0 && (
+              <div className="border-t border-white/20 pt-8">
+                <Leaderboard rows={leaderboard} frozen={gameConfig.leaderboardFrozen} />
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* VIEW: One-time Food & Allergies */}
+        {view === 'food' && (
+          <form onSubmit={handleSaveFood} className="lux-light mx-auto max-w-md space-y-6 p-7">
+            <div>
+              <h2 className="font-display text-3xl font-normal text-bottle">Quick food check</h2>
+              <p className="mt-1.5 text-xs font-light leading-relaxed text-bottle/70">
+                Asked once. Allergies stay private — admin only, never on the leaderboard.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              {GAME_CONTENT.foods.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setFood(f.id)}
+                  className={`border py-4 text-sm transition-colors ${
+                    food === f.id
+                      ? 'border-emeraldLux bg-emeraldLux font-medium text-white'
+                      : 'border-bottle/25 bg-ivoryTint text-bottle hover:border-bottle'
+                  }`}
+                  style={{ borderRadius: '2px' }}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="space-y-3 border-t border-bottle/15 pt-5">
+              <p className="text-xs font-medium text-bottle/75">Any allergies?</p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAllergyNone(true);
+                    setAllergyPresets([]);
+                    setAllergyOther('');
+                  }}
+                  className={`border px-3 py-1.5 text-xs transition-colors ${
+                    allergyNone
+                      ? 'border-emeraldLux bg-emeraldLux text-white'
+                      : 'border-bottle/25 bg-ivoryTint text-bottle/80 hover:border-bottle'
+                  }`}
+                  style={{ borderRadius: '2px' }}
+                >
+                  None
+                </button>
+                {GAME_CONTENT.allergyPresets.map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => toggleAllergyPreset(item)}
+                    className={`border px-3 py-1.5 text-xs transition-colors ${
+                      !allergyNone && allergyPresets.includes(item)
+                        ? 'border-crimson bg-crimson text-white'
+                        : 'border-bottle/25 bg-ivoryTint text-bottle/80 hover:border-bottle'
+                    }`}
+                    style={{ borderRadius: '2px' }}
+                  >
+                    {item}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                maxLength={240}
+                placeholder="Other allergies (optional)"
+                value={allergyOther}
+                onChange={(e) => {
+                  setAllergyOther(e.target.value);
+                  if (e.target.value.trim()) setAllergyNone(false);
+                }}
+                className="input-light text-sm"
+              />
+            </div>
+
+            <button type="submit" disabled={busy} className="btn-primary w-full">
+              {busy ? 'Saving…' : 'Save & continue'}
+            </button>
+          </form>
+        )}
+
+        {/* VIEW: How to play + 1 unscored practice run */}
+        {view === 'howto' && (
+          <div className="mx-auto max-w-md space-y-6 border-y border-white/25 py-7">
+            <div>
+              <h2 className="font-display text-3xl font-normal text-white">How to play</h2>
+              <p className="mt-3 border-l-2 border-crimson pl-3 text-xs font-normal text-snow">
+                Turn your volume to max before you start.
+              </p>
+            </div>
+            <ul className="divide-y divide-white/15 text-sm font-light text-white/90">
+              {GAME_CONTENT.howToPlay.map((line, idx) => (
+                <li key={line} className="flex gap-4 py-3">
+                  <span className="font-display text-white/60">{idx + 1}.</span>
+                  <span>{line}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="space-y-3 pt-2">
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => startRun(false)}
-                className="btn-green w-full"
+                onClick={() => startRun(true)}
+                className="btn-primary w-full"
               >
-                Skip practice • Start Try 1
+                Try practice run (unscored)
               </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* VIEW: After a run (with climbing leaderboard!) */}
-      {view === 'after_run' && (
-        <div className="relative z-10 space-y-4">
-          <div className="glass animate-pop-in rounded-[28px] p-5 text-center">
-            <div className="font-mono text-xs uppercase tracking-wider text-mint">
-              {lastRun?.isPractice ? 'Practice finished!' : `Try ${lastRun?.tryNumber || player.triesUsed} done`}
+              {gameConfig.isOpen && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => startRun(false)}
+                  className="btn-ghost w-full"
+                >
+                  Skip practice · Start try 1
+                </button>
+              )}
             </div>
-            {!lastRun?.isPractice && lastRun && (
-              <div className="mt-2 font-mono text-5xl font-extrabold text-white">
-                {lastRun.score}
-              </div>
-            )}
-            <p className="mt-1 text-xs text-white/75">
-              {lastRun?.isPractice
-                ? 'Ready for the real thing? Your 3 scored tries start now.'
-                : `Distance ${lastRun?.distance || 0} + Bottles ${lastRun?.bottles || 0} • Best: ${player.bestScore}`}
-            </p>
-            <div className="mt-4 flex gap-2">
-              <button
-                type="button"
-                onClick={() => setView('setup')}
-                disabled={!gameConfig.isOpen}
-                className="btn-green flex-1"
-              >
-                <RefreshCw className="h-4 w-4" />
+          </div>
+        )}
+
+        {/* VIEW: After a run (with climbing leaderboard!) */}
+        {view === 'after_run' && (
+          <div className="space-y-8">
+            <div className="border-y border-white/25 py-8 text-center">
+              <p className="text-xs font-light text-white/75">
                 {lastRun?.isPractice
-                  ? 'Pick ride & start Try 1'
-                  : `Try ${player.triesUsed + 1} of ${player.maxTries}`}
-              </button>
-            </div>
-          </div>
-
-          <Leaderboard
-            rows={leaderboard}
-            frozen={gameConfig.leaderboardFrozen}
-            highlightUserId={state.me.id}
-          />
-        </div>
-      )}
-
-      {/* VIEW: All 3 tries complete — Official Invite + Player Type + Live Leaderboard + Announcements */}
-      {view === 'home' && (
-        <div className="relative z-10 space-y-4">
-          <OfficialInviteCard
-            playerType={player.playerType}
-            bestScore={player.bestScore}
-            rank={player.rank}
-          />
-
-          <Leaderboard
-            rows={leaderboard}
-            frozen={gameConfig.leaderboardFrozen}
-            highlightUserId={state.me.id}
-          />
-
-          {olderAnns.length > 0 && (
-            <div className="glass space-y-2.5 rounded-[28px] p-4">
-              <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-white/60">
-                Earlier updates
-              </div>
-              {olderAnns.map((a) => (
-                <div key={a.id} className="rounded-xl bg-black/30 p-3 text-xs">
-                  <div className="font-bold text-white">{a.title}</div>
-                  <p className="mt-0.5 text-white/75">{a.body}</p>
+                  ? 'Practice finished'
+                  : `Try ${lastRun?.tryNumber || player.triesUsed} done`}
+              </p>
+              {!lastRun?.isPractice && lastRun && (
+                <div className="mt-2 font-display text-6xl font-normal tabular-nums text-white">
+                  {lastRun.score}
                 </div>
-              ))}
+              )}
+              <p className="mt-2 text-xs font-light text-white/75">
+                {lastRun?.isPractice
+                  ? 'Ready for the real thing? Your 3 scored tries start now.'
+                  : `Distance ${lastRun?.distance || 0} + Bottles ${lastRun?.bottles || 0} · Best: ${player.bestScore}`}
+              </p>
+              <div className="mt-6 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => setView('setup')}
+                  disabled={!gameConfig.isOpen}
+                  className="btn-primary px-8"
+                >
+                  {lastRun?.isPractice
+                    ? 'Pick ride & start try 1'
+                    : `Try ${player.triesUsed + 1} of ${player.maxTries}`}
+                </button>
+              </div>
             </div>
-          )}
-        </div>
-      )}
+
+            <Leaderboard
+              rows={leaderboard}
+              frozen={gameConfig.leaderboardFrozen}
+              highlightUserId={state.me.id}
+            />
+          </div>
+        )}
+
+        {/* VIEW: All 3 tries complete — Official Invite + Live Leaderboard + Announcements */}
+        {view === 'home' && (
+          <div className="space-y-10">
+            <OfficialInviteCard
+              playerType={player.playerType}
+              bestScore={player.bestScore}
+              rank={player.rank}
+            />
+
+            <Leaderboard
+              rows={leaderboard}
+              frozen={gameConfig.leaderboardFrozen}
+              highlightUserId={state.me.id}
+            />
+
+            {olderAnns.length > 0 && (
+              <div className="border-t border-white/20 pt-6">
+                <p className="mb-3 text-xs font-light text-white/65">Earlier updates</p>
+                <div className="divide-y divide-white/15">
+                  {olderAnns.map((a) => (
+                    <div key={a.id} className="py-3 text-xs">
+                      <div className="font-medium text-white">{a.title}</div>
+                      <p className="mt-0.5 font-light text-white/75">{a.body}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </main>
     </div>
   );
 }

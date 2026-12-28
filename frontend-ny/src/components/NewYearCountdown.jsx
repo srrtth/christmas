@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Sparkles } from 'lucide-react';
 import { APP_CONFIG } from '../config/appConfig';
 import { PARTY_CONTENT } from '../config/partyContent';
 
@@ -18,12 +17,12 @@ function splitRemaining(ms) {
 
 /**
  * Live countdown to 1 January 2027, 00:00 IST synchronized with server time.
- * Emits `onZero()` once when reaching zero so parent can trigger the big fireworks show.
+ * Emits `onZero()` once when reaching zero so parent can trigger the barrage fireworks.
  */
 export default function NewYearCountdown({
   serverNowIso,
   targetIso,
-  variant = 'compact', // 'compact' | 'projector'
+  variant = 'compact', // 'compact' | 'light' | 'minimal' | 'projector'
   onZero,
 }) {
   const resolvedTargetMs = useMemo(() => {
@@ -64,69 +63,95 @@ export default function NewYearCountdown({
   const parts = splitRemaining(remainingMs);
   const isZero = parts.totalSec === 0;
   const isProjector = variant === 'projector';
+  const isLight = variant === 'light';
+  const isMinimal = variant === 'minimal';
 
   if (isZero) {
     return (
       <div
-        className={`rounded-3xl border border-white/30 bg-gradient-to-r from-festiveRed/30 via-pine/90 to-festiveGreen/30 text-center ${
-          isProjector ? 'p-10' : 'p-5'
-        }`}
+        className={`border-y py-5 text-center ${
+          isLight
+            ? 'border-bottle/20 text-bottle'
+            : 'border-white/25 text-white'
+        } ${isProjector ? 'py-12' : ''}`}
       >
-        <div className="inline-flex items-center gap-2 text-mint">
-          <Sparkles className={isProjector ? 'h-8 w-8' : 'h-5 w-5'} />
-          <span
-            className={`font-display font-extrabold text-white ${
-              isProjector ? 'text-5xl md:text-7xl' : 'text-2xl'
-            }`}
-          >
-            {PARTY_CONTENT.countdown.newYearMessage}
-          </span>
-          <Sparkles className={isProjector ? 'h-8 w-8' : 'h-5 w-5'} />
-        </div>
+        <p
+          className={`font-display font-normal italic leading-tight ${
+            isProjector ? 'text-6xl md:text-8xl' : 'text-3xl md:text-4xl'
+          }`}
+        >
+          {PARTY_CONTENT.countdown.newYearMessage}
+        </p>
       </div>
     );
   }
 
   const units = [
     { label: 'Days', value: pad(parts.days) },
-    { label: 'Hrs', value: pad(parts.hours) },
-    { label: 'Min', value: pad(parts.minutes) },
-    { label: 'Sec', value: pad(parts.seconds) },
+    { label: 'Hours', value: pad(parts.hours) },
+    { label: 'Minutes', value: pad(parts.minutes) },
+    { label: 'Seconds', value: pad(parts.seconds) },
   ];
+
+  if (isLight) {
+    return (
+      <div className="grid grid-cols-4 gap-4 md:gap-6">
+        {units.map((u) => (
+          <div key={u.label}>
+            <div className="font-display text-2xl font-medium tabular-nums text-bottle md:text-3xl">
+              {u.value}
+            </div>
+            <div className="mt-0.5 text-xs font-light text-bottle/65">{u.label}</div>
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  if (isMinimal) {
+    return (
+      <div className="flex items-baseline gap-6 border-t border-white/25 pt-5 md:max-w-md md:gap-10">
+        {units.map((u) => (
+          <div key={u.label}>
+            <div className="font-display text-2xl font-normal tabular-nums text-white md:text-3xl">
+              {u.value}
+            </div>
+            <div className="mt-0.5 text-xs font-light text-white/70">{u.label}</div>
+          </div>
+        ))}
+      </div>
+    );
+  }
 
   return (
     <div
-      className={`glass rounded-3xl border border-white/20 text-center ${
-        isProjector ? 'p-7 md:p-9' : 'p-4'
+      className={`border-y border-white/20 ${
+        isProjector ? 'py-10 md:py-12' : 'py-5'
       }`}
     >
       <div
-        className={`font-mono font-bold uppercase tracking-[0.2em] text-mint ${
-          isProjector ? 'mb-4 text-sm md:text-base' : 'mb-2.5 text-[11px]'
+        className={`font-sans font-light text-white/70 ${
+          isProjector ? 'mb-6 text-center text-base md:text-lg' : 'mb-3 text-xs'
         }`}
       >
-        {PARTY_CONTENT.countdown.label} • IST
+        {PARTY_CONTENT.countdown.label} · IST
       </div>
-      <div className="grid grid-cols-4 gap-2 md:gap-4">
-        {units.map((u, idx) => (
+      <div className={`grid grid-cols-4 ${isProjector ? 'gap-6 md:gap-12 text-center' : 'gap-4'}`}>
+        {units.map((u) => (
           <div
             key={u.label}
-            className={`rounded-2xl border ${
-              idx % 2 === 0
-                ? 'border-festiveRed/40 bg-festiveRed/15'
-                : 'border-festiveGreen/40 bg-festiveGreen/15'
-            } ${isProjector ? 'py-5 md:py-7' : 'py-2.5'}`}
+            className={isProjector ? 'border-l border-white/15 pl-4 first:border-l-0 first:pl-0' : ''}
           >
             <div
-              className={`font-mono font-extrabold text-white ${
-                isProjector ? 'text-4xl md:text-7xl' : 'text-2xl'
+              className={`font-display font-normal tabular-nums text-white ${
+                isProjector ? 'text-5xl md:text-8xl' : 'text-3xl'
               }`}
             >
               {u.value}
             </div>
             <div
-              className={`mt-0.5 uppercase tracking-wider text-white/75 ${
-                isProjector ? 'text-xs md:text-sm' : 'text-[10px]'
+              className={`mt-1 font-light text-white/70 ${
+                isProjector ? 'text-sm md:text-base' : 'text-xs'
               }`}
             >
               {u.label}

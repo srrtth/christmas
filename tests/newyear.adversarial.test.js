@@ -949,3 +949,24 @@ test('20 parallel users: zero lost updates, accurate leaderboard & cache invalid
   assert.ok(h.cacheStore.has('ny_meta_cfg_v1'));
   assert.ok(h.cacheStore.has('ny_lb_cache_v1'));
 });
+
+test('rsvp.answerYes is idempotent for acts 1, 2, 3 after confirmation and No->retry->Yes sequence succeeds', () => {
+  const h = createNyHarness();
+  const g = registerCompleteGuest(h, {
+    username: 'rapid_tap_user',
+    phone: '9700000001',
+    email: 'rapid@example.com',
+    pin: '2027',
+  });
+  h.call('rsvp.startOrResume', {}, g.token);
+  assert.equal(h.call('rsvp.answerNo', { act: 1 }, g.token).ok, true);
+  assert.equal(h.call('rsvp.retryAct', { act: 1 }, g.token).ok, true);
+  assert.equal(h.call('rsvp.answerYes', { act: 1 }, g.token).ok, true);
+  assert.equal(h.call('rsvp.answerYes', { act: 2 }, g.token).ok, true);
+  assert.equal(h.call('rsvp.answerYes', { act: 3 }, g.token).ok, true);
+
+  // Delayed/retried earlier act requests after confirmation must NOT throw INVALID_TRANSITION
+  assert.equal(h.call('rsvp.answerYes', { act: 1 }, g.token).ok, true);
+  assert.equal(h.call('rsvp.answerYes', { act: 2 }, g.token).ok, true);
+  assert.equal(h.call('rsvp.answerYes', { act: 3 }, g.token).ok, true);
+});
