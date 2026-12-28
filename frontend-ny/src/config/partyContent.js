@@ -27,7 +27,8 @@ export const PARTY_CONTENT = {
     confirmedBadge: 'Coming',
     confirmedTitle: 'See you on Dec 31!',
     confirmedSubtitle: 'Fill your drink preference next.',
-    confirmedDrinksDoneSubtitle: 'Drinks saved — countdown is live right below.',
+    confirmedDrinksDoneSubtitle:
+      'You’ve completed all the steps! See you at the party — wear something nice.',
     startCta: 'Start registration',
     resumeCta: 'Continue registration',
     changeRsvpCta: 'Change RSVP',
@@ -108,19 +109,20 @@ export const PARTY_CONTENT = {
   },
 
   finale: {
-    badge: 'Guest list locked',
-    title: 'Well, look at you, following instructions! 🎉',
+    badge: 'You’re on the list',
+    title: 'You’re on the list! 🎉',
     paragraph1:
-      'Gold star unlocked. You survived the form, so you’re officially on the guest list for the New Year’s Eve House Party at Sree Eshwara Nilayam. We’re really pumped to have you there to send off 2026 in style (or whatever we call it).',
+      'Nice — you made it through and your spot is locked in for New Year’s Eve at Sree Eshwara Nilayam.',
     details: [
       { icon: '🗓', label: 'Date', value: '31 December' },
       { icon: '📍', label: 'Venue', value: 'Sree Eshwara Nilayam' },
     ],
     paragraph2:
-      'Lock it in your calendar before your other, much more boring plans do. Want the rest of the party intel? Beat the mini-game first. Good luck! 🎮🍻',
+      'Two quick things left to finish your invite: play the mini-game (top the leaderboard for prizes), then do one quick round of drinks selection so we stock up right.',
     image: './placeholders/finale.svg',
     imageAlt: 'New Year finale photo placeholder',
     playGameCta: 'Play the game',
+    drinksCheckCta: 'Drinks check 🍻',
     comingSoonLabel: 'Coming soon',
     backToWelcomeCta: 'Back home',
   },

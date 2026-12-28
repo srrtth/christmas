@@ -1,9 +1,20 @@
-import React, { Suspense, useCallback, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { apiCall } from '../api/client';
 import LuxuryLoader from '../components/LuxuryLoader';
 import FestiveEffects from '../components/FestiveEffects';
 
 const DrinksScene3D = React.lazy(() => import('../components/DrinksScene3D'));
+const SNAKE_GOAT_URL = './audio/snake-goat.mp3';
+const SNAKE_LVL10_URL = './audio/snake-lvl10.mp3';
+const MUTE_KEY = 'ny_party_game_muted';
+
+function readMuted() {
+  try {
+    return window.localStorage.getItem(MUTE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 function snakeMoodLabel(drinks, max, labels) {
   if (!labels) return '';
@@ -33,6 +44,113 @@ export default function DrinksCheck({ state, onExitHome, onStateUpdate, onToast 
   const [mixer, setMixer] = useState('');
   const [nonAlc, setNonAlc] = useState('');
   const [plannedDrinks, setPlannedDrinks] = useState(3);
+  const [muted, setMuted] = useState(readMuted);
+
+  const goatAudioRef = useRef(null);
+  const lvl10AudioRef = useRef(null);
+  const lastZoneRef = useRef('low'); // 'low' (0-5) | 'goat' (6-9) | 'max' (10)
+  const unlockedRef = useRef(false);
+
+  const stopSnakeSounds = useCallback(() => {
+    [goatAudioRef.current, lvl10AudioRef.current].forEach((el) => {
+      if (!el) return;
+      el.pause();
+      try {
+        el.currentTime = 0;
+      } catch {}
+    });
+  }, []);
+
+  const ensureSnakeAudio = useCallback(() => {
+    if (!goatAudioRef.current) {
+      const a = new Audio(SNAKE_GOAT_URL);
+      a.preload = 'auto';
+      a.volume = 0.95;
+      a.setAttribute('playsinline', '');
+      goatAudioRef.current = a;
+    }
+    if (!lvl10AudioRef.current) {
+      const b = new Audio(SNAKE_LVL10_URL);
+      b.preload = 'auto';
+      b.volume = 0.95;
+      b.setAttribute('playsinline', '');
+      lvl10AudioRef.current = b;
+    }
+  }, []);
+
+  const unlockSnakeAudio = useCallback(() => {
+    ensureSnakeAudio();
+    if (unlockedRef.current || muted) return;
+    unlockedRef.current = true;
+    [goatAudioRef.current, lvl10AudioRef.current].forEach((el) => {
+      if (!el) return;
+      try {
+        el.muted = true;
+        const p = el.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => {
+            el.pause();
+            el.currentTime = 0;
+            el.muted = false;
+          }).catch(() => {
+            el.muted = false;
+          });
+        } else {
+          el.pause();
+          el.currentTime = 0;
+          el.muted = false;
+        }
+      } catch {
+        try {
+          el.muted = false;
+        } catch {}
+      }
+    });
+  }, [ensureSnakeAudio, muted]);
+
+  const handlePlannedChange = useCallback(
+    (nextVal) => {
+      setPlannedDrinks(nextVal);
+      ensureSnakeAudio();
+      const maxVal = config?.sliderMax || 10;
+      const zone = nextVal >= maxVal ? 'max' : nextVal >= 6 ? 'goat' : 'low';
+      if (zone === lastZoneRef.current) return;
+      lastZoneRef.current = zone;
+      stopSnakeSounds();
+      if (muted || zone === 'low') return;
+      const target = zone === 'max' ? lvl10AudioRef.current : goatAudioRef.current;
+      if (!target) return;
+      try {
+        target.muted = false;
+        target.currentTime = 0;
+        const p = target.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch {}
+    },
+    [config?.sliderMax, ensureSnakeAudio, muted, stopSnakeSounds]
+  );
+
+  function toggleMute() {
+    const next = !muted;
+    setMuted(next);
+    try {
+      window.localStorage.setItem(MUTE_KEY, next ? '1' : '0');
+    } catch {}
+    if (next) stopSnakeSounds();
+  }
+
+  useEffect(() => {
+    if (step !== 'slider') {
+      stopSnakeSounds();
+      lastZoneRef.current = 'low';
+    } else {
+      ensureSnakeAudio();
+    }
+  }, [step, ensureSnakeAudio, stopSnakeSounds]);
+
+  useEffect(() => {
+    return () => stopSnakeSounds();
+  }, [stopSnakeSounds]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -179,9 +297,19 @@ export default function DrinksCheck({ state, onExitHome, onStateUpdate, onToast 
           {step === 'drinker' || step === 'saved' ? 'Home' : 'Back'}
         </button>
         <span className="font-display text-base text-snow">{copy.title}</span>
-        <span className="text-xs font-light text-snow/70">
-          {existing ? 'Saved' : '30 sec'}
-        </span>
+        <div className="flex items-center gap-4">
+          <button
+            type="button"
+            onClick={toggleMute}
+            className="border-b border-white/35 pb-0.5 text-xs font-light text-snow/85 hover:border-snow"
+            aria-label={muted ? 'Unmute sounds' : 'Mute sounds'}
+          >
+            {muted ? 'Muted' : 'Sound'}
+          </button>
+          <span className="text-xs font-light text-snow/70">
+            {existing ? 'Saved' : '30 sec'}
+          </span>
+        </div>
       </header>
 
       <main className="relative z-10 mx-auto max-w-lg px-5 pb-16 pt-8">
@@ -562,7 +690,9 @@ export default function DrinksCheck({ state, onExitHome, onStateUpdate, onToast 
                 max={sliderMax}
                 step={1}
                 value={plannedDrinks}
-                onChange={(e) => setPlannedDrinks(Number(e.target.value))}
+                onPointerDown={unlockSnakeAudio}
+                onTouchStart={unlockSnakeAudio}
+                onChange={(e) => handlePlannedChange(Number(e.target.value))}
                 className="w-full accent-[#B1182B]"
                 aria-label="Planned drinks slider"
               />
@@ -669,8 +799,13 @@ export default function DrinksCheck({ state, onExitHome, onStateUpdate, onToast 
         {/* Saved celebration */}
         {step === 'saved' && (
           <section className="space-y-6 border-y border-white/25 py-10 text-center">
-            <h1 className="font-display text-4xl font-normal text-snow">You’re all set</h1>
-            <p className="text-sm font-light text-snow/85">{copy.savedMessage}</p>
+            <p className="text-xs font-light text-snow/75">All steps completed</p>
+            <h1 className="font-display text-4xl font-normal text-snow">
+              See you at the party
+            </h1>
+            <p className="mx-auto max-w-sm text-sm font-light leading-relaxed text-snow/85">
+              You’ve completed all the steps! See you at the party — wear something nice.
+            </p>
             <div className="flex flex-col gap-3 pt-2">
               <button type="button" onClick={onExitHome} className="btn-primary w-full py-3.5">
                 Back home

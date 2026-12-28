@@ -41,7 +41,7 @@ var Drinks = (function () {
       heavyDrinkerThreshold: 8,
       summaryTitle: 'Your pour summary',
       saveButton: 'Save my drinks',
-      savedMessage: 'Locked in! Edit anytime before cutoff.',
+      savedMessage: 'You’ve completed all the steps! See you at the party — wear something nice.',
       cutoffClosedMessage: 'Editing is closed — the shopping run is already underway.',
       snakeLabels: {
         calm: 'Sober & sprightly',

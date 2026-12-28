@@ -312,6 +312,16 @@ export default function RsvpJourney({
 
                 <button
                   type="button"
+                  onClick={() => {
+                    window.location.hash = '#/drinks';
+                  }}
+                  className="btn-secondary w-full"
+                >
+                  {finale.drinksCheckCta || 'Drinks check 🍻'}
+                </button>
+
+                <button
+                  type="button"
                   onClick={onExitToWelcome}
                   className="btn-ghost w-full"
                 >
