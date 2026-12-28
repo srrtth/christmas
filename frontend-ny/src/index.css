@@ -51,10 +51,10 @@ a,
   }
 
   .lux-light {
-    background-color: rgba(228, 226, 217, 0.94);
+    background-color: #e4e2d9;
     color: #06281f;
-    border: 1px solid rgba(243, 240, 233, 0.3);
-    border-top: 2px solid rgba(31, 122, 85, 0.55);
+    border: 1px solid rgba(243, 240, 233, 0.35);
+    border-top: 2px solid rgba(31, 122, 85, 0.6);
     border-radius: 2px;
   }
 
@@ -62,9 +62,9 @@ a,
     border-color: rgba(255, 255, 255, 0.22);
   }
 
-  /* Legacy alias mapped to clean flat surface so no screen looks frosted/boxed */
+  /* Legacy alias mapped to clean opaque surface so WebKit avoids alpha-blending over live canvas */
   .glass {
-    background-color: rgba(6, 40, 31, 0.92);
+    background-color: #06281f;
     border: 1px solid rgba(255, 255, 255, 0.22);
     border-radius: 2px;
   }

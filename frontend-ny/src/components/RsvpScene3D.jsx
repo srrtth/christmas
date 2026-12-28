@@ -1,7 +1,9 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
+import { isIOS } from '../utils/browser';
 
 function detectPerfTier() {
+  if (isIOS()) return 'low';
   const cores = navigator.hardwareConcurrency || 4;
   const mem = navigator.deviceMemory || 4;
   return cores <= 4 || mem <= 3 ? 'low' : 'high';

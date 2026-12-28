@@ -11,9 +11,16 @@ export function prefersReducedMotion() {
   return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
 }
 
+export function isIOS() {
+  const ua = navigator.userAgent || '';
+  if (/iPhone|iPad|iPod/i.test(ua)) return true;
+  // iPadOS 13+ reports MacIntel with touch points
+  return navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1;
+}
+
 export function detectDeviceHint() {
   const ua = navigator.userAgent || '';
-  if (/iPhone|iPad|iPod/i.test(ua)) return 'iOS';
+  if (isIOS()) return 'iOS';
   if (/Android/i.test(ua)) return 'Android';
   return 'Desktop';
 }

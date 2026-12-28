@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { prefersReducedMotion, supportsWebGL } from '../utils/browser';
+import { isIOS, prefersReducedMotion, supportsWebGL } from '../utils/browser';
 
 function detectLowTier() {
+  if (isIOS()) return true;
   return (navigator.hardwareConcurrency || 4) <= 4 || (navigator.deviceMemory || 4) <= 3;
 }
 

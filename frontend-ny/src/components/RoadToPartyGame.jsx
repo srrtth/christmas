@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { bottleMeta, rideMeta } from '../config/gameContent';
+import { isIOS } from '../utils/browser';
 
 function isLowTier() {
+  if (isIOS()) return true;
   return (navigator.hardwareConcurrency || 4) <= 4 || (navigator.deviceMemory || 4) <= 3;
 }
 
@@ -227,12 +229,31 @@ export default function RoadToPartyGame({
 
     /* ==================== Drawing Routines ==================== */
 
+    // Pre-cache static gradients once so iOS Safari never reallocates GPU gradients 60x/sec
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY);
+    skyGrad.addColorStop(0, '#041812');
+    skyGrad.addColorStop(0.58, '#082E24');
+    skyGrad.addColorStop(1, '#124938');
+
+    const mx = W * 0.78;
+    const my = horizonY * 0.36;
+    const moonHaloGrad = ctx.createRadialGradient(mx, my, 4, mx, my, 44);
+    moonHaloGrad.addColorStop(0, 'rgba(243,240,233,0.34)');
+    moonHaloGrad.addColorStop(1, 'rgba(243,240,233,0)');
+
+    const vigGrad = ctx.createRadialGradient(
+      W * 0.5,
+      H * 0.55,
+      W * 0.28,
+      W * 0.5,
+      H * 0.5,
+      H * 0.72
+    );
+    vigGrad.addColorStop(0, 'rgba(0,0,0,0)');
+    vigGrad.addColorStop(1, 'rgba(3,16,12,0.42)');
+
     function drawSky(t) {
-      const sky = ctx.createLinearGradient(0, 0, 0, horizonY);
-      sky.addColorStop(0, '#041812');
-      sky.addColorStop(0.58, '#082E24');
-      sky.addColorStop(1, '#124938');
-      ctx.fillStyle = sky;
+      ctx.fillStyle = skyGrad;
       ctx.fillRect(0, 0, W, horizonY + 2);
 
       // Twinkling stars
@@ -246,12 +267,7 @@ export default function RoadToPartyGame({
       }
 
       // Clean crescent moon (no dark disc eclipse artifact over the halo!)
-      const mx = W * 0.78;
-      const my = horizonY * 0.36;
-      const moonHalo = ctx.createRadialGradient(mx, my, 4, mx, my, 44);
-      moonHalo.addColorStop(0, 'rgba(243,240,233,0.34)');
-      moonHalo.addColorStop(1, 'rgba(243,240,233,0)');
-      ctx.fillStyle = moonHalo;
+      ctx.fillStyle = moonHaloGrad;
       ctx.beginPath();
       ctx.arc(mx, my, 44, 0, Math.PI * 2);
       ctx.fill();
@@ -1060,10 +1076,7 @@ export default function RoadToPartyGame({
       ctx.globalAlpha = 1;
 
       // Subtle vignette framing for cinematic App Store finish
-      const vig = ctx.createRadialGradient(W * 0.5, H * 0.55, W * 0.28, W * 0.5, H * 0.5, H * 0.72);
-      vig.addColorStop(0, 'rgba(0,0,0,0)');
-      vig.addColorStop(1, 'rgba(3,16,12,0.42)');
-      ctx.fillStyle = vig;
+      ctx.fillStyle = vigGrad;
       ctx.fillRect(0, 0, W, H);
 
       if (flashAlpha > 0.01) {

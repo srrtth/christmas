@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { prefersReducedMotion } from '../utils/browser';
+import { isIOS, prefersReducedMotion } from '../utils/browser';
 
 /**
  * Palette strictly limited to the luxury NYE specification:
@@ -17,6 +17,7 @@ const PALETTES = [
 const BURST_TYPES = ['peony', 'ring', 'willow', 'crackle'];
 
 function detectTier() {
+  if (isIOS()) return 'ios';
   const cores = navigator.hardwareConcurrency || 4;
   const mem = navigator.deviceMemory || 4;
   if (cores <= 4 || mem <= 3) return 'low';
@@ -41,30 +42,33 @@ export default function LuxuryFireworks({ mode = 'rich' }) {
     if (!ctx) return undefined;
 
     const tier = detectTier();
-    const isLow = tier === 'low';
-    const dpr = Math.min(window.devicePixelRatio || 1, isLow ? 1 : 1.5);
+    const isIos = tier === 'ios';
+    const isLow = tier === 'low' || isIos;
+    // WebKit (iOS Safari) stalls under high DPR + additive blending; keep crisp at 1x on iOS
+    const dpr = isIos ? 1 : Math.min(window.devicePixelRatio || 1, isLow ? 1 : 1.5);
+    const minFrameMs = isIos ? 30 : 0; // ~33fps cap on iOS keeps scroll/taps locked 60fps
 
     const cfg = {
       rich: {
-        launchEvery: isLow ? [0.85, 1.4] : [0.38, 0.72],
-        maxParticles: isLow ? 420 : 1050,
-        maxRockets: isLow ? 4 : 8,
-        starCount: isLow ? 40 : 88,
-        openingSalvo: isLow ? 3 : 5,
+        launchEvery: isIos ? [1.1, 1.8] : isLow ? [0.85, 1.4] : [0.38, 0.72],
+        maxParticles: isIos ? 220 : isLow ? 420 : 1050,
+        maxRockets: isIos ? 3 : isLow ? 4 : 8,
+        starCount: isIos ? 28 : isLow ? 40 : 88,
+        openingSalvo: isIos ? 2 : isLow ? 3 : 5,
       },
       subtle: {
-        launchEvery: isLow ? [2.8, 4.2] : [1.8, 3.0],
-        maxParticles: isLow ? 150 : 320,
-        maxRockets: isLow ? 1 : 3,
-        starCount: isLow ? 22 : 44,
+        launchEvery: isIos ? [3.4, 5.2] : isLow ? [2.8, 4.2] : [1.8, 3.0],
+        maxParticles: isIos ? 90 : isLow ? 150 : 320,
+        maxRockets: isIos ? 1 : isLow ? 1 : 3,
+        starCount: isIos ? 18 : isLow ? 22 : 44,
         openingSalvo: 1,
       },
       barrage: {
-        launchEvery: isLow ? [0.55, 0.95] : [0.22, 0.48],
-        maxParticles: isLow ? 480 : 1250,
-        maxRockets: isLow ? 4 : 10,
-        starCount: isLow ? 42 : 90,
-        openingSalvo: isLow ? 4 : 7,
+        launchEvery: isIos ? [0.75, 1.25] : isLow ? [0.55, 0.95] : [0.22, 0.48],
+        maxParticles: isIos ? 280 : isLow ? 480 : 1250,
+        maxRockets: isIos ? 4 : isLow ? 4 : 10,
+        starCount: isIos ? 30 : isLow ? 42 : 90,
+        openingSalvo: isIos ? 3 : isLow ? 4 : 7,
       },
     }[mode] || {
       launchEvery: [0.8, 1.4],
@@ -76,15 +80,26 @@ export default function LuxuryFireworks({ mode = 'rich' }) {
 
     let width = window.innerWidth;
     let height = window.innerHeight;
-    function resize() {
-      width = window.innerWidth;
-      height = window.innerHeight;
+    function applyCanvasSize(w, h) {
+      width = w;
+      height = h;
       canvas.width = Math.floor(width * dpr);
       canvas.height = Math.floor(height * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = '#06281F';
+      ctx.fillRect(0, 0, width, height);
     }
-    resize();
-    window.addEventListener('resize', resize);
+    function handleResize() {
+      const nextW = window.innerWidth;
+      const nextH = window.innerHeight;
+      // Ignore iOS Safari toolbar collapse/expand height jitter while scrolling (prevents GPU texture realloc!)
+      if (isIos && Math.abs(nextW - width) < 4 && Math.abs(nextH - height) < 140) {
+        return;
+      }
+      applyCanvasSize(nextW, nextH);
+    }
+    applyCanvasSize(width, height);
+    window.addEventListener('resize', handleResize);
 
     const stars = Array.from({ length: cfg.starCount }, () => ({
       x: Math.random() * width,
@@ -310,12 +325,16 @@ export default function LuxuryFireworks({ mode = 'rich' }) {
 
     function tick(now) {
       if (paused) return;
+      if (minFrameMs > 0 && now - lastTime < minFrameMs) {
+        rafId = window.requestAnimationFrame(tick);
+        return;
+      }
       const dt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
 
       // Luminous slow trail fade over exact bottle green #06281F
       ctx.globalCompositeOperation = 'source-over';
-      ctx.fillStyle = 'rgba(6, 40, 31, 0.13)';
+      ctx.fillStyle = isIos ? 'rgba(6, 40, 31, 0.22)' : 'rgba(6, 40, 31, 0.13)';
       ctx.fillRect(0, 0, width, height);
 
       // Subtle steady stars
@@ -337,7 +356,8 @@ export default function LuxuryFireworks({ mode = 'rich' }) {
         launchTimer = rand(cfg.launchEvery[0], cfg.launchEvery[1]);
       }
 
-      ctx.globalCompositeOperation = 'lighter';
+      // Avoid additive blending GPU readbacks on WebKit (iOS Safari)
+      ctx.globalCompositeOperation = isIos ? 'source-over' : 'lighter';
 
       // Rockets ascending from bottom with sparking trails
       for (let i = rockets.length - 1; i >= 0; i--) {
@@ -417,6 +437,14 @@ export default function LuxuryFireworks({ mode = 'rich' }) {
 
         if (p.kind === 'flash') {
           const rad = p.r * (1.2 - p.life * 0.25);
+          if (isIos) {
+            ctx.globalAlpha = p.life * 0.24;
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, rad * 0.65, 0, Math.PI * 2);
+            ctx.fill();
+            continue;
+          }
           const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, rad);
           grad.addColorStop(0, `rgba(255,255,255,${(p.life * 0.55).toFixed(2)})`);
           grad.addColorStop(1, 'rgba(255,255,255,0)');
@@ -452,17 +480,22 @@ export default function LuxuryFireworks({ mode = 'rich' }) {
         ctx.globalAlpha = Math.max(0, p.life) * twinkleGate;
         ctx.strokeStyle = p.color;
         ctx.lineWidth = p.size;
-        ctx.lineCap = 'round';
+        ctx.lineCap = isIos ? 'butt' : 'round';
         ctx.beginPath();
         ctx.moveTo(streakX, streakY);
         ctx.lineTo(p.x, p.y);
         ctx.stroke();
 
-        // Crisp white hot core tip
-        ctx.fillStyle = p.core || '#FFFFFF';
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size * 0.42, 0, Math.PI * 2);
-        ctx.fill();
+        // Crisp white hot core tip (skip extra arc() per particle on iOS WebKit)
+        if (!isIos) {
+          ctx.fillStyle = p.core || '#FFFFFF';
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size * 0.42, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillStyle = p.core || '#FFFFFF';
+          ctx.fillRect(p.x - 1, p.y - 1, 2, 2);
+        }
       }
 
       ctx.globalAlpha = 1;
@@ -477,7 +510,7 @@ export default function LuxuryFireworks({ mode = 'rich' }) {
 
     return () => {
       document.removeEventListener('visibilitychange', handleVisibility);
-      window.removeEventListener('resize', resize);
+      window.removeEventListener('resize', handleResize);
       if (rafId) window.cancelAnimationFrame(rafId);
     };
   }, [mode]);
@@ -488,6 +521,7 @@ export default function LuxuryFireworks({ mode = 'rich' }) {
     <canvas
       ref={canvasRef}
       className="pointer-events-none fixed inset-0 z-0 h-full w-full"
+      style={{ transform: 'translate3d(0, 0, 0)', willChange: 'transform' }}
       aria-hidden="true"
     />
   );
