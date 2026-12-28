@@ -4,9 +4,27 @@ import LuxuryLoader from '../components/LuxuryLoader';
 import FestiveEffects from '../components/FestiveEffects';
 
 const DrinksScene3D = React.lazy(() => import('../components/DrinksScene3D'));
-const SNAKE_GOAT_URL = './audio/snake-goat.mp3';
-const SNAKE_LVL10_URL = './audio/snake-lvl10.mp3';
+const SNAKE_CLIPS = {
+  s1: './audio/snake-s1.mp3',
+  s23: './audio/snake-s23.mp3',
+  s45: './audio/snake-s45.mp3',
+  s6: './audio/snake-s6.mp3',
+  s7: './audio/snake-s7.mp3',
+  goat: './audio/snake-goat.mp3',
+  max: './audio/snake-lvl10.mp3',
+};
 const MUTE_KEY = 'ny_party_game_muted';
+
+function snakeZoneForValue(val, maxVal) {
+  if (val <= 0) return 'none';
+  if (val >= maxVal) return 'max';
+  if (val >= 8) return 'goat';
+  if (val === 7) return 's7';
+  if (val === 6) return 's6';
+  if (val >= 4) return 's45';
+  if (val >= 2) return 's23';
+  return 's1';
+}
 
 function readMuted() {
   try {
@@ -46,43 +64,81 @@ export default function DrinksCheck({ state, onExitHome, onStateUpdate, onToast 
   const [plannedDrinks, setPlannedDrinks] = useState(3);
   const [muted, setMuted] = useState(readMuted);
 
-  const goatAudioRef = useRef(null);
-  const lvl10AudioRef = useRef(null);
-  const lastZoneRef = useRef('low'); // 'low' (0-5) | 'goat' (6-9) | 'max' (10)
+  const snakeAudiosRef = useRef({});
+  const audioCtxRef = useRef(null);
+  const lvl10GainRef = useRef(null);
+  const lvl10BufferRef = useRef(null);
+  const lvl10SourceRef = useRef(null);
+  const lastZoneRef = useRef('none');
   const unlockedRef = useRef(false);
 
+  const stopLvl10Boost = useCallback(() => {
+    if (lvl10SourceRef.current) {
+      try {
+        lvl10SourceRef.current.stop();
+        lvl10SourceRef.current.disconnect();
+      } catch {}
+      lvl10SourceRef.current = null;
+    }
+  }, []);
+
   const stopSnakeSounds = useCallback(() => {
-    [goatAudioRef.current, lvl10AudioRef.current].forEach((el) => {
+    stopLvl10Boost();
+    Object.values(snakeAudiosRef.current).forEach((el) => {
       if (!el) return;
       el.pause();
       try {
         el.currentTime = 0;
       } catch {}
     });
-  }, []);
+  }, [stopLvl10Boost]);
 
   const ensureSnakeAudio = useCallback(() => {
-    if (!goatAudioRef.current) {
-      const a = new Audio(SNAKE_GOAT_URL);
-      a.preload = 'auto';
-      a.volume = 0.95;
-      a.setAttribute('playsinline', '');
-      goatAudioRef.current = a;
-    }
-    if (!lvl10AudioRef.current) {
-      const b = new Audio(SNAKE_LVL10_URL);
-      b.preload = 'auto';
-      b.volume = 0.95;
-      b.setAttribute('playsinline', '');
-      lvl10AudioRef.current = b;
+    Object.entries(SNAKE_CLIPS).forEach(([zone, url]) => {
+      if (!snakeAudiosRef.current[zone]) {
+        const a = new Audio(url);
+        a.preload = 'auto';
+        a.volume = zone === 'max' ? 1.0 : 0.95;
+        a.setAttribute('playsinline', '');
+        snakeAudiosRef.current[zone] = a;
+      }
+    });
+    // Pre-decode level 10 into Web Audio API for true 500% (5.0x) GainNode boost
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (Ctx && !audioCtxRef.current) {
+      try {
+        const ctx = new Ctx();
+        const gain = ctx.createGain();
+        gain.gain.value = 5.0; // 500% volume boost
+        const limiter = ctx.createDynamicsCompressor();
+        limiter.threshold.value = -0.5;
+        limiter.knee.value = 3;
+        limiter.ratio.value = 20;
+        limiter.attack.value = 0.003;
+        limiter.release.value = 0.1;
+        gain.connect(limiter);
+        limiter.connect(ctx.destination);
+        audioCtxRef.current = ctx;
+        lvl10GainRef.current = gain;
+        fetch(SNAKE_CLIPS.max)
+          .then((r) => (r.ok ? r.arrayBuffer() : null))
+          .then((arr) => (arr ? ctx.decodeAudioData(arr) : null))
+          .then((buf) => {
+            if (buf) lvl10BufferRef.current = buf;
+          })
+          .catch(() => {});
+      } catch {}
     }
   }, []);
 
   const unlockSnakeAudio = useCallback(() => {
     ensureSnakeAudio();
+    if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
+      audioCtxRef.current.resume().catch(() => {});
+    }
     if (unlockedRef.current || muted) return;
     unlockedRef.current = true;
-    [goatAudioRef.current, lvl10AudioRef.current].forEach((el) => {
+    Object.values(snakeAudiosRef.current).forEach((el) => {
       if (!el) return;
       try {
         el.muted = true;
@@ -113,12 +169,28 @@ export default function DrinksCheck({ state, onExitHome, onStateUpdate, onToast 
       setPlannedDrinks(nextVal);
       ensureSnakeAudio();
       const maxVal = config?.sliderMax || 10;
-      const zone = nextVal >= maxVal ? 'max' : nextVal >= 6 ? 'goat' : 'low';
+      const zone = snakeZoneForValue(nextVal, maxVal);
+      // Do NOT restart playback when sliding between levels that share the same clip (e.g. 4 <-> 5)!
       if (zone === lastZoneRef.current) return;
       lastZoneRef.current = zone;
       stopSnakeSounds();
-      if (muted || zone === 'low') return;
-      const target = zone === 'max' ? lvl10AudioRef.current : goatAudioRef.current;
+      if (muted || zone === 'none') return;
+
+      // True 500% boost via Web Audio GainNode for level 10
+      if (zone === 'max' && audioCtxRef.current && lvl10GainRef.current && lvl10BufferRef.current) {
+        const ctx = audioCtxRef.current;
+        if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+        try {
+          const src = ctx.createBufferSource();
+          src.buffer = lvl10BufferRef.current;
+          src.connect(lvl10GainRef.current);
+          src.start(0);
+          lvl10SourceRef.current = src;
+          return;
+        } catch {}
+      }
+
+      const target = snakeAudiosRef.current[zone];
       if (!target) return;
       try {
         target.muted = false;
@@ -142,7 +214,7 @@ export default function DrinksCheck({ state, onExitHome, onStateUpdate, onToast 
   useEffect(() => {
     if (step !== 'slider') {
       stopSnakeSounds();
-      lastZoneRef.current = 'low';
+      lastZoneRef.current = 'none';
     } else {
       ensureSnakeAudio();
     }
