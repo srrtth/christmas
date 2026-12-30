@@ -352,12 +352,22 @@ export default function ProjectorStage({ snapshot, preview = false, scope = 'adm
           </div>
         );
       }
+      let listParam = '';
+      try {
+        if (activeYt.url) {
+          const parsedUrl = new URL(activeYt.url);
+          const listId = parsedUrl.searchParams.get('list');
+          if (listId && /^[A-Za-z0-9_-]+$/.test(listId)) {
+            listParam = `&list=${encodeURIComponent(listId)}`;
+          }
+        }
+      } catch {}
       return (
         <div className="w-full max-w-4xl space-y-2">
           <div className="aspect-video w-full overflow-hidden border border-white/30 bg-black">
             <iframe
-              key={activeYt.videoId}
-              src={`https://www.youtube-nocookie.com/embed/${activeYt.videoId}?autoplay=1&rel=0&modestbranding=1`}
+              key={`${activeYt.videoId}-${listParam}`}
+              src={`https://www.youtube-nocookie.com/embed/${activeYt.videoId}?autoplay=1&rel=0&modestbranding=1${listParam}`}
               title={activeYt.title || 'YouTube Video'}
               className="h-full w-full"
               allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
@@ -372,7 +382,8 @@ export default function ProjectorStage({ snapshot, preview = false, scope = 'adm
     }
 
     if (proj.centerMode === 'welcome_image') {
-      const imgUrl = activeMsg.imageUrl || PARTY_CONTENT.welcome.image;
+      const imgUrl =
+        snapshot?.ephemeralImageDataUrl || activeMsg.imageUrl || PARTY_CONTENT.welcome.image;
       return (
         <div className="w-full max-w-3xl overflow-hidden border border-white/30 bg-bottleDark">
           <img

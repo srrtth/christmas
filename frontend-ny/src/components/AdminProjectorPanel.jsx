@@ -25,6 +25,16 @@ function extractYouTubeId(input) {
   return '';
 }
 
+function extractYouTubeListId(input) {
+  try {
+    const u = new URL(String(input || '').trim());
+    const list = u.searchParams.get('list');
+    return list && /^[A-Za-z0-9_-]+$/.test(list) ? list : '';
+  } catch {
+    return '';
+  }
+}
+
 function buildYouTubeOpenUrl(input) {
   const s = String(input || '').trim();
   if (!s) return 'https://www.youtube.com';
@@ -32,6 +42,38 @@ function buildYouTubeOpenUrl(input) {
   const id = extractYouTubeId(s);
   if (id) return `https://www.youtube.com/watch?v=${id}`;
   return `https://www.youtube.com/results?search_query=${encodeURIComponent(s)}`;
+}
+
+/**
+ * Resizes an uploaded one-time welcome image purely in the browser (never uploaded to Drive/DB).
+ */
+function readImageAsCompactDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read image file.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Unsupported image format.'));
+      img.onload = () => {
+        const maxDim = 1280;
+        let w = img.naturalWidth || img.width;
+        let h = img.naturalHeight || img.height;
+        if (w > maxDim || h > maxDim) {
+          const scale = maxDim / Math.max(w, h);
+          w = Math.round(w * scale);
+          h = Math.round(h * scale);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', 0.8));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 export default function AdminProjectorPanel({
@@ -45,6 +87,7 @@ export default function AdminProjectorPanel({
   const [msgTitle, setMsgTitle] = useState('');
   const [msgBody, setMsgBody] = useState('');
   const [welcomeImgUrl, setWelcomeImgUrl] = useState('');
+  const [ephemeralPreview, setEphemeralPreview] = useState('');
   const [selectedAnnId, setSelectedAnnId] = useState('');
   const [ytInput, setYtInput] = useState('');
   const [ytTitle, setYtTitle] = useState('');
@@ -151,10 +194,56 @@ export default function AdminProjectorPanel({
     }
   }
 
+  async function handleOneTimeImageUpload(e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const dataUrl = await readImageAsCompactDataUrl(file);
+      setEphemeralPreview(dataUrl);
+      // Broadcast directly to projector over local BroadcastChannel — NEVER saved to Drive or DB!
+      if (snapshot) {
+        const nextSnap = {
+          ...snapshot,
+          projector: { ...snapshot.projector, centerMode: 'welcome_image', overlay: null },
+          ephemeralImageDataUrl: dataUrl,
+          rev: (snapshot.rev || 0) + 1,
+        };
+        broadcastProjectorSnapshot(nextSnap);
+        onPartyUpdate?.((prev) =>
+          prev
+            ? {
+                ...prev,
+                partyNight: {
+                  ...prev.partyNight,
+                  projector: { ...prev.partyNight.projector, centerMode: 'welcome_image', overlay: null },
+                },
+                snapshot: nextSnap,
+              }
+            : prev
+        );
+      }
+      // Persist only centerMode (NOT the image bytes) so projector stays on welcome_image
+      apiCall(
+        'admin.updateProjectorState',
+        { centerMode: 'welcome_image', overlay: null, activeMessage: { title: '', body: '', imageUrl: '' } },
+        { scope: 'admin' }
+      ).catch(() => {});
+      onToast?.({ type: 'success', message: 'One-time image shown on projector (not saved to DB)!' });
+    } catch (err) {
+      onToast?.({ type: 'error', message: err.message });
+    }
+  }
+
   async function handleResetDefault() {
     if (!window.confirm('Reset the projector screen back to the default countdown view?')) return;
+    setEphemeralPreview('');
     await patchProjector({ resetToDefault: true }, 'Projector reset to default.');
   }
+
+  const parsedYtId = extractYouTubeId(ytInput);
+  const parsedYtListId = extractYouTubeListId(ytInput);
+  const isYtOnProjector = proj.centerMode === 'youtube';
 
   return (
     <div className="space-y-8">
@@ -413,47 +502,109 @@ export default function AdminProjectorPanel({
 
         <div className="lux-light space-y-3 p-5">
           <h3 className="font-display text-xl text-bottle">Welcome image</h3>
+          <label
+            className="flex cursor-pointer items-center justify-center border border-dashed border-bottle/45 bg-ivoryTint px-3 py-2.5 text-center text-xs font-medium text-bottle hover:border-bottle"
+            style={{ borderRadius: '2px' }}
+          >
+            Upload image (one-time, not saved)
+            <input
+              type="file"
+              accept="image/*"
+              onChange={handleOneTimeImageUpload}
+              className="hidden"
+            />
+          </label>
+          {ephemeralPreview && (
+            <div className="flex items-center justify-between gap-2 text-[11px] text-emeraldLux">
+              <span>Live on projector (local only)</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setEphemeralPreview('');
+                  patchProjector({ centerMode: 'countdown', overlay: null }, 'Cleared one-time image');
+                }}
+                className="border-b border-bottle/35 text-bottle hover:border-bottle"
+              >
+                Clear
+              </button>
+            </div>
+          )}
           <input
             type="url"
-            placeholder="Image URL (blank = default welcome)"
+            placeholder="Or image URL (blank = default welcome)"
             value={welcomeImgUrl}
             onChange={(e) => setWelcomeImgUrl(e.target.value)}
             className="input-light text-sm"
           />
           <button
             type="button"
-            onClick={() =>
+            onClick={() => {
+              setEphemeralPreview('');
               patchProjector(
                 {
                   centerMode: 'welcome_image',
                   activeMessage: { title: '', body: '', imageUrl: welcomeImgUrl.trim() },
                 },
                 'Welcome image shown!'
-              )
-            }
+              );
+            }}
             className="btn-primary w-full py-2.5 text-xs"
           >
-            Show welcome image
+            Show welcome URL
           </button>
         </div>
       </section>
 
-      {/* YouTube Viewer & Quick Chrome Tab Launcher */}
+      {/* YouTube Viewer — inline player bar + Show-on-projector toggle + Chrome tab fallback */}
       <section className="lux-light space-y-4 p-6">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-xs font-medium text-crimson">Video &amp; music player</p>
             <h3 className="font-display text-2xl text-bottle">YouTube viewer</h3>
           </div>
-          <a
-            href="https://www.youtube.com"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="border-b border-bottle/40 pb-0.5 text-xs text-bottle hover:border-bottle"
-          >
-            Open YouTube in new Chrome tab
-          </a>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={!parsedYtId && !isYtOnProjector}
+              onClick={() => {
+                if (isYtOnProjector) {
+                  patchProjector({ centerMode: 'countdown', overlay: null }, 'YouTube hidden from projector');
+                  return;
+                }
+                patchProjector(
+                  {
+                    centerMode: 'youtube',
+                    overlay: null,
+                    activeYoutube: {
+                      videoId: parsedYtId,
+                      url: ytInput.trim(),
+                      title: ytTitle.trim(),
+                    },
+                  },
+                  'Showing YouTube live on projector!'
+                );
+              }}
+              className={`border px-4 py-2 text-xs font-medium transition-colors disabled:opacity-40 ${
+                isYtOnProjector
+                  ? 'border-crimson bg-crimson text-white'
+                  : 'border-emeraldLux bg-emeraldLux text-white'
+              }`}
+              style={{ borderRadius: '2px' }}
+            >
+              {isYtOnProjector ? 'Projector: ON (click to hide)' : 'Show on projector: OFF'}
+            </button>
+            <a
+              href="https://www.youtube.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="border border-bottle/35 px-3 py-2 text-xs text-bottle hover:border-bottle"
+              style={{ borderRadius: '2px' }}
+            >
+              Open YouTube tab
+            </a>
+          </div>
         </div>
+
         <div className="grid gap-3 md:grid-cols-12">
           <input
             type="text"
@@ -473,43 +624,53 @@ export default function AdminProjectorPanel({
           <div className="flex gap-2 md:col-span-3">
             <button
               type="button"
-              onClick={() => {
-                const videoId = extractYouTubeId(ytInput);
-                if (!videoId) {
-                  // Search query -> open directly in a Chrome tab so you can pick & play!
-                  window.open(buildYouTubeOpenUrl(ytInput), '_blank', 'noopener,noreferrer');
-                  return;
-                }
-                patchProjector(
-                  {
-                    centerMode: 'youtube',
-                    overlay: null,
-                    activeYoutube: { videoId, url: ytInput.trim(), title: ytTitle.trim() },
-                  },
-                  'Playing YouTube on projector!'
-                );
-              }}
-              disabled={!ytInput.trim()}
-              className="btn-primary flex-1 px-3 py-2.5 text-xs"
-            >
-              {extractYouTubeId(ytInput) ? 'Play on projector' : 'Search YT tab'}
-            </button>
-            <button
-              type="button"
               onClick={() =>
                 window.open(buildYouTubeOpenUrl(ytInput), '_blank', 'noopener,noreferrer')
               }
-              className="border border-bottle/35 px-3 py-2.5 text-xs text-bottle hover:border-bottle"
-              style={{ borderRadius: '2px' }}
-              title="Open directly in a Chrome tab (works even for embed-blocked music videos)"
+              className="btn-primary flex-1 px-3 py-2.5 text-xs"
             >
-              Chrome tab
+              {parsedYtId ? 'Chrome tab' : 'Search YT tab'}
             </button>
           </div>
         </div>
-        <p className="text-[11px] font-light text-bottle/65">
-          Tip: if a music video blocks embedded playback, click <strong>Chrome tab</strong> and drag that tab onto the projector screen.
-        </p>
+
+        {/* Inline YouTube player bar right inside Admin (paused while live on projector to avoid double audio) */}
+        {parsedYtId ? (
+          isYtOnProjector ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-l-4 border-crimson bg-ivoryTint px-4 py-3 text-xs text-bottle">
+              <span>
+                <strong>Playing live on the projector</strong> — admin preview paused so audio doesn’t echo twice.
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  window.open(buildYouTubeOpenUrl(ytInput), '_blank', 'noopener,noreferrer')
+                }
+                className="border-b border-bottle/40 pb-0.5 font-medium text-bottle hover:border-bottle"
+              >
+                Open in Chrome tab
+              </button>
+            </div>
+          ) : (
+            <div className="aspect-video w-full max-w-2xl overflow-hidden border border-bottle/25 bg-black">
+              <iframe
+                key={`admin-yt-${parsedYtId}-${parsedYtListId}`}
+                src={`https://www.youtube-nocookie.com/embed/${parsedYtId}?rel=0&modestbranding=1${
+                  parsedYtListId ? `&list=${encodeURIComponent(parsedYtListId)}` : ''
+                }`}
+                title={ytTitle || 'YouTube preview'}
+                className="h-full w-full"
+                allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+                allowFullScreen
+              />
+            </div>
+          )
+        ) : (
+          <p className="text-[11px] font-light text-bottle/65">
+            Paste a YouTube link to load the player bar right here, then toggle{' '}
+            <strong>Show on projector</strong> to push it to the big screen. If a video blocks embeds, click <strong>Chrome tab</strong>.
+          </p>
+        )}
       </section>
 
       {/* DJ Music Request Queue (submitted from Guest Home tab, 3/hour limit) */}

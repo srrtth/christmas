@@ -24,9 +24,23 @@ export default function ProjectorView({ onToast }) {
 
   const applySnapshot = useCallback((next) => {
     if (!next?.projector) return;
-    if (typeof next.rev === 'number' && revRef.current && next.rev < revRef.current) return;
-    revRef.current = next.rev || revRef.current;
-    setSnapshot(next);
+    setSnapshot((prev) => {
+      if (typeof next.rev === 'number' && revRef.current && next.rev < revRef.current && !next.ephemeralImageDataUrl) {
+        return prev;
+      }
+      revRef.current = Math.max(revRef.current, next.rev || 0);
+      // Preserve one-time local image across background polls while welcome_image mode stays active
+      const keepEphemeral =
+        next.projector.centerMode === 'welcome_image'
+          ? next.ephemeralImageDataUrl !== undefined
+            ? next.ephemeralImageDataUrl
+            : prev?.ephemeralImageDataUrl || ''
+          : '';
+      return {
+        ...next,
+        ephemeralImageDataUrl: keepEphemeral || undefined,
+      };
+    });
     setOffline(false);
   }, []);
 
