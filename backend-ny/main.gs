@@ -156,11 +156,15 @@ function dispatchAction(action, token, payload) {
     case 'drinks.save':
       return handleDrinksSave(token, payload);
 
-    // Part 3: Guest Music Requests (role: 'guest')
+    // Part 3: Guest Music Requests & Live Party Actions (role: 'guest')
     case 'music.getRequests':
       return handleMusicGetRequests(token);
     case 'music.submitRequest':
       return handleMusicSubmitRequest(token, payload);
+    case 'party.verifyCode':
+      return handlePartyVerifyCode(token, payload);
+    case 'party.requestDrink':
+      return handlePartyRequestDrink(token, payload);
 
     // Admin Auth
     case 'admin.login':
@@ -199,6 +203,10 @@ function dispatchAction(action, token, payload) {
       return handleAdminUpdateProjectorState(token, payload);
     case 'admin.updateMusicRequest':
       return handleAdminUpdateMusicRequest(token, payload);
+    case 'admin.regeneratePartyCode':
+      return handleAdminRegeneratePartyCode(token);
+    case 'admin.updateDrinkRequest':
+      return handleAdminUpdateDrinkRequest(token, payload);
     case 'admin.resetPartyNight':
       return handleAdminResetPartyNight(token, payload);
     case 'admin.exportPartyResults':

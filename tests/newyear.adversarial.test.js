@@ -1531,5 +1531,51 @@ test('25. Part 3: guest music requests enforce 3/hour rolling rate limit and upd
   assert.equal(raw.includes('dj@example.com'), false);
 });
 
+test('26. Party code entry, guest drink request (cooldown + overlay + cue), admin DRINK cue, regenerate code', () => {
+  const h = createNyHarness();
+  const u = registerCompleteGuest(h, { username: 'thirsty', phone: '9800000088', email: 'thirsty@example.com', pin: '2027' });
+  const adminToken = h.call('admin.login', { username: ADMIN_USER, password: ADMIN_PASS }).data.token;
+
+  const party = h.call('admin.getPartyState', {}, adminToken).data;
+  const code = party.partyNight.partyCode;
+  assert.match(code, /^\d{4}$/);
+
+  // Wrong code rejected
+  assert.equal(h.call('party.verifyCode', { code: '0000' === code ? '1111' : '0000' }, u.token).ok, false);
+  assert.equal(h.call('party.verifyCode', { code }, u.token).ok, true);
+
+  // Guest requests drink -> triggers guest_drink overlay + drinkCue.kind === 'guest'
+  const dr1 = h.call('party.requestDrink', { code }, u.token);
+  assert.equal(dr1.ok, true);
+  const snap = h.call('admin.getProjectorSnapshot', {}, adminToken).data;
+  assert.equal(snap.projector.overlay, 'guest_drink');
+  assert.equal(snap.projector.overlayUsername, 'thirsty');
+  assert.equal(snap.projector.drinkCue.kind, 'guest');
+  assert.equal(snap.partyCode, code);
+  assert.equal(snap.drinkRequests[0].username, 'thirsty');
+
+  // Cooldown blocks spam
+  const dr2 = h.call('party.requestDrink', { code }, u.token);
+  assert.equal(dr2.ok, false);
+  assert.equal(dr2.error.code, 'DRINK_COOLDOWN');
+
+  // Admin DRINK button sets admin sound cue
+  const adm = h.call('admin.updateProjectorState', { overlay: 'drink' }, adminToken).data;
+  assert.equal(adm.projector.drinkCue.kind, 'admin');
+  assert.notEqual(adm.projector.drinkCue.id, snap.projector.drinkCue.id);
+
+  // Regenerating code invalidates old code
+  const regen = h.call('admin.regeneratePartyCode', {}, adminToken).data;
+  assert.notEqual(regen.partyCode, code);
+  assert.equal(h.call('party.verifyCode', { code }, u.token).ok, false);
+  assert.equal(h.call('party.verifyCode', { code: regen.partyCode }, u.token).ok, true);
+
+  // Zero PII leaked
+  const raw = JSON.stringify(regen.snapshot);
+  assert.equal(raw.includes('9800000088'), false);
+  assert.equal(raw.includes('thirsty@example.com'), false);
+});
+
+
 
 

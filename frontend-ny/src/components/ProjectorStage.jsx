@@ -91,9 +91,9 @@ export default function ProjectorStage({
     return () => window.clearInterval(id);
   }, []);
 
-  // Auto-expire "Stop drinking!" overlay smoothly after overlayEndsAtMs (4 seconds)
+  // Auto-expire timed overlays ("Stop drinking!" 4s / guest drink alert 5s)
   useEffect(() => {
-    if (proj.overlay !== 'stop' || !proj.overlayEndsAtMs) {
+    if ((proj.overlay !== 'stop' && proj.overlay !== 'guest_drink') || !proj.overlayEndsAtMs) {
       setStopExpired(false);
       return undefined;
     }
@@ -194,8 +194,8 @@ export default function ProjectorStage({
   const activeOverlay =
     proj.overlay === 'drink'
       ? 'drink'
-      : proj.overlay === 'stop' && !stopExpired
-        ? 'stop'
+      : (proj.overlay === 'stop' || proj.overlay === 'guest_drink') && !stopExpired
+        ? proj.overlay
         : null;
 
   const fireworksMode = isMidnight
@@ -599,6 +599,31 @@ export default function ProjectorStage({
 
           {/* Compact docked countdown (bottom) */}
           {centerOccupied && proj.countdownPosition === 'bottom' && renderCountdownBlock(true)}
+
+          {/* Subtle party entry code badge for guests */}
+          {snapshot?.partyCode && (
+            <div className="pointer-events-none fixed bottom-4 left-1/2 z-20 -translate-x-1/2 border border-white/30 bg-bottleDark/90 px-4 py-1.5 text-center">
+              <span className="text-[11px] font-light text-white/75">Join party · Code </span>
+              <span className="font-display text-lg tracking-[0.2em] text-white">
+                {snapshot.partyCode}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* GUEST DRINK REQUEST OVERLAY (5s + 0.75x sound cue) */}
+      {!isMidnight && activeOverlay === 'guest_drink' && (
+        <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-crimson/95 px-6 text-center">
+          <p className="text-sm font-medium tracking-widest text-white/85 md:text-xl">
+            Drink request
+          </p>
+          <div className="mt-2 animate-pulse font-display text-5xl font-normal text-white md:text-8xl">
+            @{proj.overlayUsername || 'Guest'} wants a drink! 🍻
+          </div>
+          <p className="mt-4 text-lg font-light text-white/90 md:text-2xl">
+            Someone pour them one right now!
+          </p>
         </div>
       )}
 

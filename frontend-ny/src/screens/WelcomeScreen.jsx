@@ -246,7 +246,16 @@ export default function WelcomeScreen({
             <div className="mt-6 flex flex-col gap-3 md:mt-9">
               {isConfirmed ? (
                 <>
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        window.location.hash = '#/party';
+                      }}
+                      className="btn-primary w-full px-8 py-4 sm:w-auto"
+                    >
+                      Enter party
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
@@ -254,7 +263,7 @@ export default function WelcomeScreen({
                         gameAudio.playIntro();
                         window.location.hash = '#/games';
                       }}
-                      className="btn-primary w-full px-8 py-4 sm:w-auto"
+                      className="btn-secondary w-full px-6 py-4 sm:w-auto"
                     >
                       Play the game &amp; leaderboard
                     </button>
@@ -264,7 +273,7 @@ export default function WelcomeScreen({
                         onClick={() => {
                           window.location.hash = '#/drinks';
                         }}
-                        className="btn-secondary w-full px-6 py-4 sm:w-auto"
+                        className="btn-ghost w-full px-5 py-4 sm:w-auto"
                       >
                         {state.drinks?.hasResponse ? 'Edit my drinks' : 'Drinks check 🍻'}
                       </button>

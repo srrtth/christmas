@@ -8,6 +8,9 @@ var PartyNight = (function () {
   var MAX_MUSIC_PER_HOUR = 3;
   var MUSIC_WINDOW_MS = 60 * 60 * 1000;
   var STOP_OVERLAY_DURATION_MS = 4000;
+  var GUEST_DRINK_OVERLAY_MS = 5000;
+  var DRINK_REQUEST_COOLDOWN_MS = 20000;
+  var VALID_DRINK_REQ_STATUS = { pending: true, served: true, dismissed: true };
   var VALID_STATUS = { upcoming: true, live: true, done: true };
   var VALID_CENTER = {
     countdown: true,
@@ -61,9 +64,11 @@ var PartyNight = (function () {
       activeYoutube: { videoId: '', url: '', title: '' },
       activeAnnouncementId: null,
       activeMusicRequestId: null,
-      overlay: null, // 'drink' | 'stop' | null
+      overlay: null, // 'drink' | 'stop' | 'guest_drink' | null
+      overlayUsername: '',
       overlayStartedAtMs: null,
       overlayEndsAtMs: null,
+      drinkCue: null, // { id, kind: 'guest' | 'admin', username, atMs }
       timer: {
         running: false,
         durationSec: 0,
@@ -83,13 +88,21 @@ var PartyNight = (function () {
     };
   }
 
+  function generatePartyCode() {
+    var entropy = Utilities.getUuid() + ':' + Date.now();
+    var num = parseInt(Auth.sha256Hex(entropy).slice(0, 6), 16) % 9000;
+    return String(1000 + num);
+  }
+
   function defaultPartyNight() {
     return {
       rev: 1,
+      partyCode: generatePartyCode(),
       updatedAtIso: new Date().toISOString(),
       games: seedGames(),
       projector: defaultProjector(),
       musicRequests: [],
+      drinkRequests: [],
     };
   }
 
@@ -139,6 +152,10 @@ var PartyNight = (function () {
 
     return {
       rev: typeof raw.rev === 'number' && isFinite(raw.rev) ? Math.max(1, Math.floor(raw.rev)) : 1,
+      partyCode:
+        typeof raw.partyCode === 'string' && /^\d{4}$/.test(raw.partyCode.trim())
+          ? raw.partyCode.trim()
+          : generatePartyCode(),
       updatedAtIso: raw.updatedAtIso || new Date().toISOString(),
       games: normGames,
       projector: {
@@ -156,9 +173,22 @@ var PartyNight = (function () {
         },
         activeAnnouncementId: p.activeAnnouncementId ? String(p.activeAnnouncementId) : null,
         activeMusicRequestId: p.activeMusicRequestId ? String(p.activeMusicRequestId) : null,
-        overlay: p.overlay === 'drink' || p.overlay === 'stop' ? p.overlay : null,
+        overlay:
+          p.overlay === 'drink' || p.overlay === 'stop' || p.overlay === 'guest_drink'
+            ? p.overlay
+            : null,
+        overlayUsername: String(p.overlayUsername || '').slice(0, 40),
         overlayStartedAtMs: typeof p.overlayStartedAtMs === 'number' ? p.overlayStartedAtMs : null,
         overlayEndsAtMs: typeof p.overlayEndsAtMs === 'number' ? p.overlayEndsAtMs : null,
+        drinkCue:
+          p.drinkCue && typeof p.drinkCue === 'object' && p.drinkCue.id
+            ? {
+                id: String(p.drinkCue.id),
+                kind: p.drinkCue.kind === 'guest' ? 'guest' : 'admin',
+                username: String(p.drinkCue.username || '').slice(0, 40),
+                atMs: typeof p.drinkCue.atMs === 'number' ? p.drinkCue.atMs : 0,
+              }
+            : null,
         timer: {
           running: Boolean(timer.running),
           durationSec: typeof timer.durationSec === 'number' ? Math.max(0, Math.round(timer.durationSec)) : 0,
@@ -177,6 +207,7 @@ var PartyNight = (function () {
         fakeNowIso: typeof p.fakeNowIso === 'string' && p.fakeNowIso.trim() ? p.fakeNowIso.trim() : null,
       },
       musicRequests: Array.isArray(raw.musicRequests) ? raw.musicRequests : [],
+      drinkRequests: Array.isArray(raw.drinkRequests) ? raw.drinkRequests : [],
     };
   }
 
@@ -428,10 +459,15 @@ var PartyNight = (function () {
       }
     }
 
-    // Expire "stop" overlay server-side if elapsed
+    // Expire timed overlays ("stop" / "guest_drink") server-side if elapsed
     var proj = JSON.parse(JSON.stringify(pn.projector));
-    if (proj.overlay === 'stop' && proj.overlayEndsAtMs && serverNowMs >= proj.overlayEndsAtMs) {
+    if (
+      (proj.overlay === 'stop' || proj.overlay === 'guest_drink') &&
+      proj.overlayEndsAtMs &&
+      serverNowMs >= proj.overlayEndsAtMs
+    ) {
       proj.overlay = null;
+      proj.overlayUsername = '';
       proj.overlayStartedAtMs = null;
       proj.overlayEndsAtMs = null;
     }
@@ -496,18 +532,59 @@ var PartyNight = (function () {
       activeAnnouncement: activeAnnouncement,
       activeMusic: activeMusic,
       musicQueue: sanitizeMusicRequests(pn.musicRequests).slice(0, 12),
+      partyCode: pn.partyCode,
+      drinkRequests: sanitizeDrinkRequests(pn.drinkRequests).slice(0, 15),
     };
+  }
+
+  function sanitizeDrinkRequests(requests) {
+    var list = Array.isArray(requests) ? requests : [];
+    var out = [];
+    for (var i = list.length - 1; i >= 0; i--) {
+      var d = list[i];
+      if (!d) continue;
+      out.push({
+        id: d.id,
+        userId: d.userId,
+        username: d.username,
+        status: VALID_DRINK_REQ_STATUS[d.status] ? d.status : 'pending',
+        createdAtIso: d.createdAtIso,
+        createdAtMs: d.createdAtMs,
+      });
+      if (out.length >= 50) break;
+    }
+    return out;
+  }
+
+  function ensurePersistedPartyCode(cachedGdb) {
+    if (
+      cachedGdb &&
+      cachedGdb.partyNight &&
+      typeof cachedGdb.partyNight.partyCode === 'string' &&
+      /^\d{4}$/.test(cachedGdb.partyNight.partyCode)
+    ) {
+      return cachedGdb.partyNight.partyCode;
+    }
+    return GamesDb.withLock(function (lockedGdb) {
+      var pn = ensure(lockedGdb);
+      return pn.partyCode;
+    });
   }
 
   return {
     MAX_MUSIC_PER_HOUR: MAX_MUSIC_PER_HOUR,
     MUSIC_WINDOW_MS: MUSIC_WINDOW_MS,
     STOP_OVERLAY_DURATION_MS: STOP_OVERLAY_DURATION_MS,
+    GUEST_DRINK_OVERLAY_MS: GUEST_DRINK_OVERLAY_MS,
+    DRINK_REQUEST_COOLDOWN_MS: DRINK_REQUEST_COOLDOWN_MS,
     VALID_STATUS: VALID_STATUS,
     VALID_CENTER: VALID_CENTER,
     VALID_FW: VALID_FW,
     VALID_TEXT_SIZE: VALID_TEXT_SIZE,
     VALID_MUSIC_STATUS: VALID_MUSIC_STATUS,
+    VALID_DRINK_REQ_STATUS: VALID_DRINK_REQ_STATUS,
+    generatePartyCode: generatePartyCode,
+    ensurePersistedPartyCode: ensurePersistedPartyCode,
     defaultPartyNight: defaultPartyNight,
     normalizePartyNight: normalizePartyNight,
     ensure: ensure,
@@ -516,6 +593,7 @@ var PartyNight = (function () {
     computeOverallLeaderboard: computeOverallLeaderboard,
     suggestGame1Top3: suggestGame1Top3,
     sanitizeMusicRequests: sanitizeMusicRequests,
+    sanitizeDrinkRequests: sanitizeDrinkRequests,
     computeMusicQuota: computeMusicQuota,
     buildProjectorSnapshot: buildProjectorSnapshot,
   };
@@ -592,14 +670,19 @@ function handleAdminGetPartyState(token) {
   var mainDb = Db.readCached();
   Auth.requireAdminSession(mainDb, token);
   var gdb = GamesDb.readCached();
+  var code = PartyNight.ensurePersistedPartyCode(gdb);
+  if (!gdb.partyNight) gdb = GamesDb.readCached();
   var pn = PartyNight.normalizePartyNight(gdb.partyNight);
+  pn.partyCode = code;
   return {
     partyNight: {
       rev: pn.rev,
+      partyCode: pn.partyCode,
       updatedAtIso: pn.updatedAtIso,
       games: pn.games,
       projector: pn.projector,
       musicRequests: PartyNight.sanitizeMusicRequests(pn.musicRequests),
+      drinkRequests: PartyNight.sanitizeDrinkRequests(pn.drinkRequests),
     },
     game1Suggestion: PartyNight.suggestGame1Top3(mainDb, gdb),
     overallLeaderboard: PartyNight.computeOverallLeaderboard(mainDb, gdb),
@@ -613,6 +696,8 @@ function handleAdminGetProjectorSnapshot(token, payload) {
   var mainDb = Db.readCached();
   Auth.requireAdminSession(mainDb, token);
   var gdb = GamesDb.readCached();
+  PartyNight.ensurePersistedPartyCode(gdb);
+  if (!gdb.partyNight) gdb = GamesDb.readCached();
   var sinceRev = payload && typeof payload.sinceRev === 'number' ? payload.sinceRev : null;
   return PartyNight.buildProjectorSnapshot(mainDb, gdb, sinceRev);
 }
@@ -777,14 +862,23 @@ function handleAdminUpdateProjectorState(token, payload) {
     if (patch.overlay !== undefined) {
       if (patch.overlay === 'drink') {
         proj.overlay = 'drink';
+        proj.overlayUsername = '';
         proj.overlayStartedAtMs = nowMs;
         proj.overlayEndsAtMs = null;
+        proj.drinkCue = {
+          id: 'cue_' + Utilities.getUuid().slice(0, 10),
+          kind: 'admin',
+          username: '',
+          atMs: nowMs,
+        };
       } else if (patch.overlay === 'stop') {
         proj.overlay = 'stop';
+        proj.overlayUsername = '';
         proj.overlayStartedAtMs = nowMs;
         proj.overlayEndsAtMs = nowMs + PartyNight.STOP_OVERLAY_DURATION_MS;
       } else {
         proj.overlay = null;
+        proj.overlayUsername = '';
         proj.overlayStartedAtMs = null;
         proj.overlayEndsAtMs = null;
       }
@@ -961,4 +1055,123 @@ function handleAdminExportPartyResults(token, payload) {
     ].join(','));
   }
   return { format: 'csv', filename: 'newyear-party-results.csv', content: lines.join('\n') };
+}
+
+/* ==================== Party Entry Code & Guest Drink Requests ==================== */
+
+function handlePartyVerifyCode(token, payload) {
+  var mainDb = Db.readCached();
+  Auth.requireGuestSession(mainDb, token);
+  var code = String((payload && payload.code) || '').replace(/\D+/g, '').slice(0, 4);
+  if (code.length !== 4) {
+    throw Auth.makeError('INVALID_PARTY_CODE', 'Enter the 4-digit code shown on the projector.');
+  }
+  var gdb = GamesDb.readCached();
+  var currentCode = PartyNight.ensurePersistedPartyCode(gdb);
+  if (code !== currentCode) {
+    throw Auth.makeError('INVALID_PARTY_CODE', 'Wrong party code — check the projector screen.');
+  }
+  return { verified: true, partyCode: currentCode };
+}
+
+function handlePartyRequestDrink(token, payload) {
+  var mainDb = Db.readCached();
+  var user = Auth.requireGuestSession(mainDb, token);
+  requireCompleteRegistration(user);
+  var code = String((payload && payload.code) || '').replace(/\D+/g, '').slice(0, 4);
+
+  return GamesDb.withLock(function (gdb) {
+    var pn = PartyNight.ensure(gdb);
+    if (!code || code !== pn.partyCode) {
+      throw Auth.makeError('INVALID_PARTY_CODE', 'Party code expired or wrong — re-enter from projector.');
+    }
+    var nowMs = Date.now();
+    // 20-second per-guest cooldown so nobody spams the projector
+    for (var i = pn.drinkRequests.length - 1; i >= 0; i--) {
+      var prev = pn.drinkRequests[i];
+      if (prev && prev.userId === user.id && nowMs - (prev.createdAtMs || 0) < PartyNight.DRINK_REQUEST_COOLDOWN_MS) {
+        var waitSec = Math.max(1, Math.ceil((PartyNight.DRINK_REQUEST_COOLDOWN_MS - (nowMs - prev.createdAtMs)) / 1000));
+        throw Auth.makeError('DRINK_COOLDOWN', 'Easy! Wait ' + waitSec + 's before asking again.', {
+          retryAfterSec: waitSec,
+        });
+      }
+    }
+
+    var item = {
+      id: 'drk_' + Utilities.getUuid().slice(0, 10),
+      userId: user.id,
+      username: user.username,
+      status: 'pending',
+      createdAtIso: new Date(nowMs).toISOString(),
+      createdAtMs: nowMs,
+    };
+    pn.drinkRequests.push(item);
+    if (pn.drinkRequests.length > 60) {
+      pn.drinkRequests = pn.drinkRequests.slice(pn.drinkRequests.length - 60);
+    }
+
+    pn.projector.overlay = 'guest_drink';
+    pn.projector.overlayUsername = user.username;
+    pn.projector.overlayStartedAtMs = nowMs;
+    pn.projector.overlayEndsAtMs = nowMs + PartyNight.GUEST_DRINK_OVERLAY_MS;
+    pn.projector.drinkCue = {
+      id: 'cue_' + Utilities.getUuid().slice(0, 10),
+      kind: 'guest',
+      username: user.username,
+      atMs: nowMs,
+    };
+    PartyNight.bumpRev(pn);
+
+    return {
+      sent: true,
+      request: item,
+      cooldownSec: Math.round(PartyNight.DRINK_REQUEST_COOLDOWN_MS / 1000),
+    };
+  });
+}
+
+function handleAdminRegeneratePartyCode(token) {
+  var mainDb = Db.readCached();
+  Auth.requireAdminSession(mainDb, token);
+  return GamesDb.withLock(function (gdb) {
+    var pn = PartyNight.ensure(gdb);
+    var nextCode = PartyNight.generatePartyCode();
+    if (nextCode === pn.partyCode) {
+      nextCode = String(((Number(nextCode) - 1000 + 137) % 9000) + 1000);
+    }
+    pn.partyCode = nextCode;
+    PartyNight.bumpRev(pn);
+    return {
+      partyCode: pn.partyCode,
+      snapshot: PartyNight.buildProjectorSnapshot(mainDb, gdb, null),
+    };
+  });
+}
+
+function handleAdminUpdateDrinkRequest(token, payload) {
+  var mainDb = Db.readCached();
+  Auth.requireAdminSession(mainDb, token);
+  var id = cleanText(payload && payload.id, 30);
+  var status = payload && payload.status ? String(payload.status).trim() : '';
+  if (!id || !PartyNight.VALID_DRINK_REQ_STATUS[status]) {
+    throw Auth.makeError('BAD_REQUEST', 'Valid request id and status are required.');
+  }
+  return GamesDb.withLock(function (gdb) {
+    var pn = PartyNight.ensure(gdb);
+    var found = null;
+    for (var i = 0; i < pn.drinkRequests.length; i++) {
+      if (pn.drinkRequests[i].id === id) {
+        pn.drinkRequests[i].status = status;
+        found = pn.drinkRequests[i];
+        break;
+      }
+    }
+    if (!found) throw Auth.makeError('NOT_FOUND', 'Drink request not found.');
+    PartyNight.bumpRev(pn);
+    return {
+      request: found,
+      drinkRequests: PartyNight.sanitizeDrinkRequests(pn.drinkRequests),
+      snapshot: PartyNight.buildProjectorSnapshot(mainDb, gdb, null),
+    };
+  });
 }

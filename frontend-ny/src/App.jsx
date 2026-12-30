@@ -11,6 +11,7 @@ import RsvpJourney from './screens/RsvpJourney';
 import AdminConsole from './screens/AdminConsole';
 import ProjectorView from './screens/ProjectorView';
 import GameHub from './screens/GameHub';
+import PartyLiveScreen from './screens/PartyLiveScreen';
 import ErrorBoundary from './components/ErrorBoundary';
 import LuxuryLoader from './components/LuxuryLoader';
 import { lazyWithRetry } from './utils/lazyWithRetry';
@@ -309,6 +310,12 @@ export default function App() {
             onToast={showToast}
           />
         </React.Suspense>
+      ) : route === '#/party' || route === '#party' ? (
+        <PartyLiveScreen
+          state={appState}
+          onExitHome={() => navigate('#/welcome')}
+          onToast={showToast}
+        />
       ) : route === '#/games' || route === '#games' ? (
         <GameHub
           state={appState}

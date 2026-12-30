@@ -130,6 +130,8 @@ export default function AdminProjectorPanel({
   };
   const announcements = partyState?.announcements || [];
   const musicRequests = partyState?.partyNight?.musicRequests || [];
+  const drinkRequests = partyState?.partyNight?.drinkRequests || [];
+  const partyCode = partyState?.partyNight?.partyCode || snapshot?.partyCode || '—';
 
   async function patchProjector(patch, optimisticLabel = '') {
     // Optimistically push to the extended display IMMEDIATELY (<10 ms) before Apps Script responds!
@@ -141,7 +143,16 @@ export default function AdminProjectorPanel({
           ? { ...snapshot.projector.toggles, ...patch.toggles }
           : snapshot.projector.toggles,
       };
-      if (patch.overlay === 'stop') {
+      if (patch.overlay === 'drink') {
+        nextProj.overlayUsername = '';
+        nextProj.overlayEndsAtMs = null;
+        nextProj.drinkCue = {
+          id: `opt_${Date.now()}`,
+          kind: 'admin',
+          username: '',
+          atMs: Date.now(),
+        };
+      } else if (patch.overlay === 'stop') {
         nextProj.overlayEndsAtMs = Date.now() + 4000;
       } else if (patch.overlay === null) {
         nextProj.overlayEndsAtMs = null;
@@ -187,6 +198,50 @@ export default function AdminProjectorPanel({
         );
       }
       if (optimisticLabel) onToast?.({ type: 'success', message: optimisticLabel });
+    } catch (err) {
+      onAuthError?.(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRegenerateCode() {
+    if (!window.confirm('Generate a new 4-digit party code? Guests will need to re-enter it.')) return;
+    setBusy(true);
+    try {
+      const res = await apiCall('admin.regeneratePartyCode', {}, { scope: 'admin' });
+      if (res?.snapshot) broadcastProjectorSnapshot(res.snapshot);
+      onPartyUpdate?.((prev) =>
+        prev
+          ? {
+              ...prev,
+              partyNight: { ...prev.partyNight, partyCode: res.partyCode },
+              snapshot: res.snapshot || prev.snapshot,
+            }
+          : prev
+      );
+      onToast?.({ type: 'success', message: `New party code: ${res.partyCode}` });
+    } catch (err) {
+      onAuthError?.(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function updateDrinkRequestStatus(id, status) {
+    setBusy(true);
+    try {
+      const res = await apiCall('admin.updateDrinkRequest', { id, status }, { scope: 'admin' });
+      if (res?.snapshot) broadcastProjectorSnapshot(res.snapshot);
+      onPartyUpdate?.((prev) =>
+        prev
+          ? {
+              ...prev,
+              partyNight: { ...prev.partyNight, drinkRequests: res.drinkRequests },
+              snapshot: res.snapshot || prev.snapshot,
+            }
+          : prev
+      );
     } catch (err) {
       onAuthError?.(err);
     } finally {
@@ -300,8 +355,22 @@ export default function AdminProjectorPanel({
           </p>
         </div>
 
-        {/* Big action buttons */}
+        {/* Big action buttons + Party Entry Code */}
         <div className="flex flex-col justify-between gap-4 lg:col-span-4">
+          <div className="flex items-center justify-between border border-emeraldLux bg-bottleDark px-4 py-3">
+            <div>
+              <p className="text-[11px] font-light text-white/70">Projector entry code</p>
+              <p className="font-display text-3xl tracking-[0.22em] text-white">{partyCode}</p>
+            </div>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleRegenerateCode}
+              className="btn-ghost px-3 py-1.5 text-xs"
+            >
+              New code
+            </button>
+          </div>
           <div className="space-y-3">
             <p className="text-xs font-light text-white/70">Instant party cues</p>
             <button
@@ -747,6 +816,57 @@ export default function AdminProjectorPanel({
             Paste a YouTube link to load the player bar right here, then toggle{' '}
             <strong>Show on projector</strong> to push it to the big screen. If a video blocks embeds, click <strong>Chrome tab</strong>.
           </p>
+        )}
+      </section>
+
+      {/* Live Guest Drink Requests Queue */}
+      <section className="border-t border-white/20 pt-6">
+        <div className="mb-4 flex items-baseline justify-between">
+          <div>
+            <p className="text-xs font-light text-white/70">Live from Enter party button</p>
+            <h3 className="font-display text-2xl font-normal text-white">
+              Drink requests ({drinkRequests.length})
+            </h3>
+          </div>
+        </div>
+        {drinkRequests.length === 0 ? (
+          <p className="border-y border-white/15 py-5 text-center text-sm font-light text-white/60">
+            No drink requests yet — guests tap “Ask for a drink” after entering code {partyCode}.
+          </p>
+        ) : (
+          <div className="divide-y divide-white/15 border-y border-white/20">
+            {drinkRequests.map((d) => (
+              <div
+                key={d.id}
+                className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm"
+              >
+                <div>
+                  <span className="font-medium text-white">@{d.username}</span>{' '}
+                  <span className="text-white/70">asked for a drink 🍻</span>
+                  <div className="text-xs font-light text-white/55">{d.status}</div>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => updateDrinkRequestStatus(d.id, 'served')}
+                    className="btn-secondary px-3 py-1.5 text-xs"
+                  >
+                    Served
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => updateDrinkRequestStatus(d.id, 'dismissed')}
+                    className="border border-crimson/50 px-3 py-1.5 text-xs text-white/80 hover:bg-crimson/20"
+                    style={{ borderRadius: '2px' }}
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
         )}
       </section>
 
