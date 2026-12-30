@@ -3,6 +3,37 @@ import { apiCall } from '../api/client';
 import { broadcastProjectorSnapshot } from '../utils/projectorSync';
 import ProjectorStage from './ProjectorStage';
 
+function extractYouTubeId(input) {
+  const s = String(input || '').trim();
+  if (/^[A-Za-z0-9_-]{11}$/.test(s)) return s;
+  try {
+    const u = new URL(s);
+    if (u.hostname.includes('youtu.be')) {
+      const id = u.pathname.replace(/^\//, '').split('/')[0];
+      return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : '';
+    }
+    if (u.hostname.includes('youtube.com')) {
+      const v = u.searchParams.get('v');
+      if (v && /^[A-Za-z0-9_-]{11}$/.test(v)) return v;
+      const m = /\/(embed|shorts|live|v)\/([A-Za-z0-9_-]{11})/.exec(u.pathname);
+      if (m) return m[2];
+    }
+  } catch {
+    const m = /(?:v=|youtu\.be\/|\/embed\/|\/shorts\/|\/live\/)([A-Za-z0-9_-]{11})/.exec(s);
+    if (m) return m[1];
+  }
+  return '';
+}
+
+function buildYouTubeOpenUrl(input) {
+  const s = String(input || '').trim();
+  if (!s) return 'https://www.youtube.com';
+  if (/^https?:\/\//i.test(s)) return s;
+  const id = extractYouTubeId(s);
+  if (id) return `https://www.youtube.com/watch?v=${id}`;
+  return `https://www.youtube.com/results?search_query=${encodeURIComponent(s)}`;
+}
+
 export default function AdminProjectorPanel({
   partyState,
   onPartyUpdate,
@@ -15,6 +46,8 @@ export default function AdminProjectorPanel({
   const [msgBody, setMsgBody] = useState('');
   const [welcomeImgUrl, setWelcomeImgUrl] = useState('');
   const [selectedAnnId, setSelectedAnnId] = useState('');
+  const [ytInput, setYtInput] = useState('');
+  const [ytTitle, setYtTitle] = useState('');
 
   const snapshot = partyState?.snapshot || null;
   const proj = partyState?.partyNight?.projector || {
@@ -405,6 +438,80 @@ export default function AdminProjectorPanel({
         </div>
       </section>
 
+      {/* YouTube Viewer & Quick Chrome Tab Launcher */}
+      <section className="lux-light space-y-4 p-6">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <p className="text-xs font-medium text-crimson">Video &amp; music player</p>
+            <h3 className="font-display text-2xl text-bottle">YouTube viewer</h3>
+          </div>
+          <a
+            href="https://www.youtube.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="border-b border-bottle/40 pb-0.5 text-xs text-bottle hover:border-bottle"
+          >
+            Open YouTube in new Chrome tab
+          </a>
+        </div>
+        <div className="grid gap-3 md:grid-cols-12">
+          <input
+            type="text"
+            placeholder="Paste YouTube link, video ID, or song search…"
+            value={ytInput}
+            onChange={(e) => setYtInput(e.target.value)}
+            className="input-light text-sm md:col-span-6"
+          />
+          <input
+            type="text"
+            maxLength={120}
+            placeholder="Optional label on screen"
+            value={ytTitle}
+            onChange={(e) => setYtTitle(e.target.value)}
+            className="input-light text-sm md:col-span-3"
+          />
+          <div className="flex gap-2 md:col-span-3">
+            <button
+              type="button"
+              onClick={() => {
+                const videoId = extractYouTubeId(ytInput);
+                if (!videoId) {
+                  // Search query -> open directly in a Chrome tab so you can pick & play!
+                  window.open(buildYouTubeOpenUrl(ytInput), '_blank', 'noopener,noreferrer');
+                  return;
+                }
+                patchProjector(
+                  {
+                    centerMode: 'youtube',
+                    overlay: null,
+                    activeYoutube: { videoId, url: ytInput.trim(), title: ytTitle.trim() },
+                  },
+                  'Playing YouTube on projector!'
+                );
+              }}
+              disabled={!ytInput.trim()}
+              className="btn-primary flex-1 px-3 py-2.5 text-xs"
+            >
+              {extractYouTubeId(ytInput) ? 'Play on projector' : 'Search YT tab'}
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                window.open(buildYouTubeOpenUrl(ytInput), '_blank', 'noopener,noreferrer')
+              }
+              className="border border-bottle/35 px-3 py-2.5 text-xs text-bottle hover:border-bottle"
+              style={{ borderRadius: '2px' }}
+              title="Open directly in a Chrome tab (works even for embed-blocked music videos)"
+            >
+              Chrome tab
+            </button>
+          </div>
+        </div>
+        <p className="text-[11px] font-light text-bottle/65">
+          Tip: if a music video blocks embedded playback, click <strong>Chrome tab</strong> and drag that tab onto the projector screen.
+        </p>
+      </section>
+
       {/* DJ Music Request Queue (submitted from Guest Home tab, 3/hour limit) */}
       <section className="border-t border-white/20 pt-6">
         <div className="mb-4 flex items-baseline justify-between">
@@ -434,6 +541,17 @@ export default function AdminProjectorPanel({
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
+                  <a
+                    href={`https://www.youtube.com/results?search_query=${encodeURIComponent(
+                      `${m.song} ${m.artist || ''}`.trim()
+                    )}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="border border-white/35 px-3 py-1.5 text-xs text-white hover:border-white"
+                    style={{ borderRadius: '2px' }}
+                  >
+                    YouTube
+                  </a>
                   <button
                     type="button"
                     disabled={busy}

@@ -199,6 +199,7 @@ export default function ProjectorStage({ snapshot, preview = false, scope = 'adm
   const activeAnn = snapshot?.activeAnnouncement || null;
   const activeMusic = snapshot?.activeMusic || null;
   const activeMsg = proj.activeMessage || { title: '', body: '', imageUrl: '' };
+  const activeYt = proj.activeYoutube || { videoId: '', url: '', title: '' };
 
   function renderCountdownBlock(compact) {
     if (!toggles.showCountdown) return null;
@@ -332,6 +333,40 @@ export default function ProjectorStage({ snapshot, preview = false, scope = 'adm
           <p className="mt-5 text-sm font-light text-white/70">
             Requested by <span className="font-medium text-white">@{activeMusic.username}</span>
           </p>
+        </div>
+      );
+    }
+
+    if (proj.centerMode === 'youtube' && activeYt.videoId) {
+      if (preview) {
+        // Avoid double-audio playback inside the admin laptop preview
+        return (
+          <div className="flex aspect-video w-full max-w-2xl flex-col items-center justify-center border border-crimson bg-bottleDark p-6 text-center">
+            <p className="text-xs font-medium text-crimson">YouTube live on projector</p>
+            <p className="mt-2 font-display text-2xl text-white">
+              {activeYt.title || activeYt.videoId}
+            </p>
+            <p className="mt-1 text-[11px] font-light text-white/60">
+              Preview muted so audio plays only on the projector
+            </p>
+          </div>
+        );
+      }
+      return (
+        <div className="w-full max-w-4xl space-y-2">
+          <div className="aspect-video w-full overflow-hidden border border-white/30 bg-black">
+            <iframe
+              key={activeYt.videoId}
+              src={`https://www.youtube-nocookie.com/embed/${activeYt.videoId}?autoplay=1&rel=0&modestbranding=1`}
+              title={activeYt.title || 'YouTube Video'}
+              className="h-full w-full"
+              allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+              allowFullScreen
+            />
+          </div>
+          {activeYt.title && (
+            <p className="text-center text-sm font-light text-white/80">{activeYt.title}</p>
+          )}
         </div>
       );
     }

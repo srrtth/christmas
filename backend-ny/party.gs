@@ -16,6 +16,7 @@ var PartyNight = (function () {
     announcement: true,
     welcome_image: true,
     music: true,
+    youtube: true,
     blank: true,
   };
   var VALID_FW = { off: true, subtle: true, rich: true, barrage: true };
@@ -57,6 +58,7 @@ var PartyNight = (function () {
       centerMode: 'countdown',
       activeGameId: null,
       activeMessage: { title: '', body: '', imageUrl: '' },
+      activeYoutube: { videoId: '', url: '', title: '' },
       activeAnnouncementId: null,
       activeMusicRequestId: null,
       overlay: null, // 'drink' | 'stop' | null
@@ -132,6 +134,7 @@ var PartyNight = (function () {
     var p = raw.projector && typeof raw.projector === 'object' ? raw.projector : {};
     var toggles = p.toggles && typeof p.toggles === 'object' ? p.toggles : {};
     var msg = p.activeMessage && typeof p.activeMessage === 'object' ? p.activeMessage : {};
+    var yt = p.activeYoutube && typeof p.activeYoutube === 'object' ? p.activeYoutube : {};
     var timer = p.timer && typeof p.timer === 'object' ? p.timer : {};
 
     return {
@@ -145,6 +148,11 @@ var PartyNight = (function () {
           title: String(msg.title || '').slice(0, 120),
           body: String(msg.body || '').slice(0, 500),
           imageUrl: String(msg.imageUrl || '').slice(0, 300),
+        },
+        activeYoutube: {
+          videoId: /^[A-Za-z0-9_-]{11}$/.test(String(yt.videoId || '')) ? String(yt.videoId) : '',
+          url: String(yt.url || '').slice(0, 300),
+          title: String(yt.title || '').slice(0, 120),
         },
         activeAnnouncementId: p.activeAnnouncementId ? String(p.activeAnnouncementId) : null,
         activeMusicRequestId: p.activeMusicRequestId ? String(p.activeMusicRequestId) : null,
@@ -756,6 +764,14 @@ function handleAdminUpdateProjectorState(token, payload) {
         title: String(patch.activeMessage.title || '').slice(0, 120),
         body: String(patch.activeMessage.body || '').slice(0, 500),
         imageUrl: String(patch.activeMessage.imageUrl || '').slice(0, 300),
+      };
+    }
+    if (patch.activeYoutube && typeof patch.activeYoutube === 'object') {
+      var rawYtId = String(patch.activeYoutube.videoId || '').trim();
+      proj.activeYoutube = {
+        videoId: /^[A-Za-z0-9_-]{11}$/.test(rawYtId) ? rawYtId : '',
+        url: String(patch.activeYoutube.url || '').slice(0, 300),
+        title: String(patch.activeYoutube.title || '').slice(0, 120),
       };
     }
     if (patch.overlay !== undefined) {
