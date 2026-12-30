@@ -47,6 +47,7 @@ var GamesDb = (function () {
       players: {},
       announcements: [],
       resetHistory: [],
+      partyNight: null,
     };
   }
 
@@ -65,6 +66,7 @@ var GamesDb = (function () {
       players: d.players && typeof d.players === 'object' ? d.players : {},
       announcements: Array.isArray(d.announcements) ? d.announcements : [],
       resetHistory: Array.isArray(d.resetHistory) ? d.resetHistory : [],
+      partyNight: d.partyNight && typeof d.partyNight === 'object' ? d.partyNight : null,
     };
   }
 

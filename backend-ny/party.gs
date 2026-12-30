@@ -1,0 +1,948 @@
+/**
+ * Part 3: Party-night offline games (10 seeded games), 3/2/1 points overall leaderboard,
+ * live projector control state (strictly PII-free), and rate-limited guest music requests.
+ * Stored inside `newyear_games_db.json` under `partyNight` inside `GamesDb.withLock`.
+ */
+
+var PartyNight = (function () {
+  var MAX_MUSIC_PER_HOUR = 3;
+  var MUSIC_WINDOW_MS = 60 * 60 * 1000;
+  var STOP_OVERLAY_DURATION_MS = 4000;
+  var VALID_STATUS = { upcoming: true, live: true, done: true };
+  var VALID_CENTER = {
+    countdown: true,
+    game: true,
+    message: true,
+    announcement: true,
+    welcome_image: true,
+    music: true,
+    blank: true,
+  };
+  var VALID_FW = { off: true, subtle: true, rich: true, barrage: true };
+  var VALID_TEXT_SIZE = { sm: true, md: true, lg: true };
+  var VALID_MUSIC_STATUS = { queued: true, playing: true, played: true, dismissed: true };
+
+  function seedGames() {
+    var list = [
+      {
+        id: 'g1',
+        order: 1,
+        name: 'Road to the Party',
+        rules: 'Online endless runner. Top 3 saved scores earn 3, 2 and 1 points.',
+        timerSeconds: 0,
+        status: 'upcoming',
+        currentPlayers: [],
+        linkedOnlineGame: 'road_to_party',
+        results: { first: null, second: null, third: null, updatedAtIso: null },
+      },
+    ];
+    for (var i = 2; i <= 10; i++) {
+      list.push({
+        id: 'g' + i,
+        order: i,
+        name: 'Game ' + i,
+        rules: 'Rules announced live by the host.',
+        timerSeconds: 180,
+        status: 'upcoming',
+        currentPlayers: [],
+        linkedOnlineGame: null,
+        results: { first: null, second: null, third: null, updatedAtIso: null },
+      });
+    }
+    return list;
+  }
+
+  function defaultProjector() {
+    return {
+      centerMode: 'countdown',
+      activeGameId: null,
+      activeMessage: { title: '', body: '', imageUrl: '' },
+      activeAnnouncementId: null,
+      activeMusicRequestId: null,
+      overlay: null, // 'drink' | 'stop' | null
+      overlayStartedAtMs: null,
+      overlayEndsAtMs: null,
+      timer: {
+        running: false,
+        durationSec: 0,
+        endsAtMs: null,
+        remainingSec: 0,
+      },
+      toggles: {
+        showPlayers: true,
+        showLeaderboard: true,
+        showCountdown: true,
+        showFireworks: true,
+      },
+      countdownPosition: 'top', // 'top' | 'bottom'
+      fireworksIntensity: 'rich', // 'off' | 'subtle' | 'rich' | 'barrage'
+      textSize: 'md', // 'sm' | 'md' | 'lg'
+      fakeNowIso: null, // Admin rehearsal helper for midnight override test
+    };
+  }
+
+  function defaultPartyNight() {
+    return {
+      rev: 1,
+      updatedAtIso: new Date().toISOString(),
+      games: seedGames(),
+      projector: defaultProjector(),
+      musicRequests: [],
+    };
+  }
+
+  function normalizeGame(raw, fallbackOrder) {
+    var g = raw && typeof raw === 'object' ? raw : {};
+    var res = g.results && typeof g.results === 'object' ? g.results : {};
+    return {
+      id: String(g.id || 'g' + fallbackOrder),
+      order: typeof g.order === 'number' && isFinite(g.order) ? Math.max(1, Math.round(g.order)) : fallbackOrder,
+      name: String(g.name || 'Game ' + fallbackOrder).trim().slice(0, 80) || 'Game ' + fallbackOrder,
+      rules: String(g.rules || '').trim().slice(0, 600),
+      timerSeconds:
+        typeof g.timerSeconds === 'number' && isFinite(g.timerSeconds)
+          ? Math.max(0, Math.min(3600, Math.round(g.timerSeconds)))
+          : 0,
+      status: VALID_STATUS[g.status] ? g.status : 'upcoming',
+      currentPlayers: Array.isArray(g.currentPlayers)
+        ? g.currentPlayers.map(function (id) { return String(id); }).slice(0, 40)
+        : [],
+      linkedOnlineGame: g.linkedOnlineGame ? String(g.linkedOnlineGame) : null,
+      results: {
+        first: res.first ? String(res.first) : null,
+        second: res.second ? String(res.second) : null,
+        third: res.third ? String(res.third) : null,
+        updatedAtIso: res.updatedAtIso || null,
+      },
+    };
+  }
+
+  function normalizePartyNight(raw) {
+    if (!raw || typeof raw !== 'object') return defaultPartyNight();
+    var games = Array.isArray(raw.games) && raw.games.length ? raw.games : seedGames();
+    var normGames = [];
+    for (var i = 0; i < games.length; i++) {
+      normGames.push(normalizeGame(games[i], i + 1));
+    }
+    normGames.sort(function (a, b) {
+      return a.order - b.order;
+    });
+
+    var dp = defaultProjector();
+    var p = raw.projector && typeof raw.projector === 'object' ? raw.projector : {};
+    var toggles = p.toggles && typeof p.toggles === 'object' ? p.toggles : {};
+    var msg = p.activeMessage && typeof p.activeMessage === 'object' ? p.activeMessage : {};
+    var timer = p.timer && typeof p.timer === 'object' ? p.timer : {};
+
+    return {
+      rev: typeof raw.rev === 'number' && isFinite(raw.rev) ? Math.max(1, Math.floor(raw.rev)) : 1,
+      updatedAtIso: raw.updatedAtIso || new Date().toISOString(),
+      games: normGames,
+      projector: {
+        centerMode: VALID_CENTER[p.centerMode] ? p.centerMode : dp.centerMode,
+        activeGameId: p.activeGameId ? String(p.activeGameId) : null,
+        activeMessage: {
+          title: String(msg.title || '').slice(0, 120),
+          body: String(msg.body || '').slice(0, 500),
+          imageUrl: String(msg.imageUrl || '').slice(0, 300),
+        },
+        activeAnnouncementId: p.activeAnnouncementId ? String(p.activeAnnouncementId) : null,
+        activeMusicRequestId: p.activeMusicRequestId ? String(p.activeMusicRequestId) : null,
+        overlay: p.overlay === 'drink' || p.overlay === 'stop' ? p.overlay : null,
+        overlayStartedAtMs: typeof p.overlayStartedAtMs === 'number' ? p.overlayStartedAtMs : null,
+        overlayEndsAtMs: typeof p.overlayEndsAtMs === 'number' ? p.overlayEndsAtMs : null,
+        timer: {
+          running: Boolean(timer.running),
+          durationSec: typeof timer.durationSec === 'number' ? Math.max(0, Math.round(timer.durationSec)) : 0,
+          endsAtMs: typeof timer.endsAtMs === 'number' ? timer.endsAtMs : null,
+          remainingSec: typeof timer.remainingSec === 'number' ? Math.max(0, Math.round(timer.remainingSec)) : 0,
+        },
+        toggles: {
+          showPlayers: toggles.showPlayers !== false,
+          showLeaderboard: toggles.showLeaderboard !== false,
+          showCountdown: toggles.showCountdown !== false,
+          showFireworks: toggles.showFireworks !== false,
+        },
+        countdownPosition: p.countdownPosition === 'bottom' ? 'bottom' : 'top',
+        fireworksIntensity: VALID_FW[p.fireworksIntensity] ? p.fireworksIntensity : 'rich',
+        textSize: VALID_TEXT_SIZE[p.textSize] ? p.textSize : 'md',
+        fakeNowIso: typeof p.fakeNowIso === 'string' && p.fakeNowIso.trim() ? p.fakeNowIso.trim() : null,
+      },
+      musicRequests: Array.isArray(raw.musicRequests) ? raw.musicRequests : [],
+    };
+  }
+
+  function ensure(gdb) {
+    gdb.partyNight = normalizePartyNight(gdb.partyNight);
+    return gdb.partyNight;
+  }
+
+  function bumpRev(pn) {
+    pn.rev = (pn.rev || 0) + 1;
+    pn.updatedAtIso = new Date().toISOString();
+    return pn.rev;
+  }
+
+  function buildUserMap(mainDb) {
+    var map = {};
+    var users = mainDb && Array.isArray(mainDb.users) ? mainDb.users : [];
+    for (var i = 0; i < users.length; i++) {
+      var u = users[i];
+      if (!u || !u.id) continue;
+      map[u.id] = u;
+    }
+    return map;
+  }
+
+  /**
+   * Public-safe registered player list for projector left rail.
+   * Strictly NO phones, emails, allergies, or drink details!
+   */
+  function buildPublicPlayers(mainDb) {
+    var out = [];
+    var users = mainDb && Array.isArray(mainDb.users) ? mainDb.users : [];
+    for (var i = 0; i < users.length; i++) {
+      var u = users[i];
+      if (!u || u.registrationStatus !== 'complete') continue;
+      out.push({
+        userId: u.id,
+        username: u.username,
+        hasPhoto: Boolean(u.photo && u.photo.fileId),
+        photoUpdatedAt: u.photo ? u.photo.updatedAt : null,
+      });
+    }
+    out.sort(function (a, b) {
+      return String(a.username || '').localeCompare(String(b.username || ''));
+    });
+    return out;
+  }
+
+  /**
+   * Purely derived overall leaderboard summing 3 / 2 / 1 points across ALL party games.
+   * Editing or undoing any game result can NEVER double-count points.
+   * Ranking: standard competition ranking (1, 1, 3) for equal points.
+   */
+  function computeOverallLeaderboard(mainDb, gdb) {
+    var pn = normalizePartyNight(gdb.partyNight);
+    var userMap = buildUserMap(mainDb);
+    var totals = {}; // userId -> { points, wins, seconds, thirds, gamesScored, breakdown: [] }
+
+    function ensureRow(uid) {
+      if (!totals[uid]) {
+        totals[uid] = {
+          userId: uid,
+          points: 0,
+          wins: 0,
+          seconds: 0,
+          thirds: 0,
+          gamesScored: 0,
+          breakdown: [],
+        };
+      }
+      return totals[uid];
+    }
+
+    function award(uid, game, place, pts) {
+      if (!uid || !userMap[uid]) return;
+      var row = ensureRow(uid);
+      row.points += pts;
+      row.gamesScored += 1;
+      if (place === 1) row.wins += 1;
+      else if (place === 2) row.seconds += 1;
+      else if (place === 3) row.thirds += 1;
+      row.breakdown.push({
+        gameId: game.id,
+        gameName: game.name,
+        place: place,
+        points: pts,
+      });
+    }
+
+    for (var i = 0; i < pn.games.length; i++) {
+      var g = pn.games[i];
+      var r = g.results || {};
+      if (r.first) award(r.first, g, 1, 3);
+      if (r.second) award(r.second, g, 2, 2);
+      if (r.third) award(r.third, g, 3, 1);
+    }
+
+    var rows = [];
+    var keys = Object.keys(totals);
+    for (var k = 0; k < keys.length; k++) {
+      var uid = keys[k];
+      var u = userMap[uid];
+      var t = totals[uid];
+      rows.push({
+        userId: uid,
+        username: u.username,
+        hasPhoto: Boolean(u.photo && u.photo.fileId),
+        photoUpdatedAt: u.photo ? u.photo.updatedAt : null,
+        points: t.points,
+        wins: t.wins,
+        seconds: t.seconds,
+        thirds: t.thirds,
+        gamesScored: t.gamesScored,
+        breakdown: t.breakdown,
+      });
+    }
+
+    rows.sort(function (a, b) {
+      if (b.points !== a.points) return b.points - a.points;
+      if (b.wins !== a.wins) return b.wins - a.wins;
+      return String(a.username || '').localeCompare(String(b.username || ''));
+    });
+
+    // Standard competition ranking: 1, 1, 3 (equal points share the same rank)
+    for (var idx = 0; idx < rows.length; idx++) {
+      if (idx > 0 && rows[idx].points === rows[idx - 1].points) {
+        rows[idx].rank = rows[idx - 1].rank;
+      } else {
+        rows[idx].rank = idx + 1;
+      }
+    }
+
+    return rows;
+  }
+
+  function suggestGame1Top3(mainDb, gdb) {
+    var lb = GamesDb.buildLeaderboard(mainDb, gdb);
+    return {
+      first: lb[0] ? { userId: lb[0].userId, username: lb[0].username, score: lb[0].score } : null,
+      second: lb[1] ? { userId: lb[1].userId, username: lb[1].username, score: lb[1].score } : null,
+      third: lb[2] ? { userId: lb[2].userId, username: lb[2].username, score: lb[2].score } : null,
+    };
+  }
+
+  function sanitizeMusicRequests(requests) {
+    var list = Array.isArray(requests) ? requests : [];
+    var out = [];
+    for (var i = list.length - 1; i >= 0; i--) {
+      var m = list[i];
+      if (!m) continue;
+      out.push({
+        id: m.id,
+        userId: m.userId,
+        username: m.username,
+        song: m.song,
+        artist: m.artist || '',
+        status: VALID_MUSIC_STATUS[m.status] ? m.status : 'queued',
+        createdAtIso: m.createdAtIso,
+        createdAtMs: m.createdAtMs,
+      });
+      if (out.length >= 60) break;
+    }
+    return out;
+  }
+
+  function computeMusicQuota(requests, userId, nowMs) {
+    var cutoff = nowMs - MUSIC_WINDOW_MS;
+    var recent = [];
+    var list = Array.isArray(requests) ? requests : [];
+    for (var i = 0; i < list.length; i++) {
+      var m = list[i];
+      if (!m || m.userId !== userId) continue;
+      var ts = typeof m.createdAtMs === 'number' ? m.createdAtMs : Date.parse(m.createdAtIso || 0) || 0;
+      if (ts > cutoff) {
+        recent.push(ts);
+      }
+    }
+    recent.sort(function (a, b) {
+      return a - b;
+    });
+    var used = recent.length;
+    var remaining = Math.max(0, MAX_MUSIC_PER_HOUR - used);
+    var nextSlotAtMs = remaining === 0 && recent.length > 0 ? recent[0] + MUSIC_WINDOW_MS : null;
+    return {
+      maxPerHour: MAX_MUSIC_PER_HOUR,
+      windowMs: MUSIC_WINDOW_MS,
+      usedInWindow: used,
+      remaining: remaining,
+      nextSlotAtMs: nextSlotAtMs,
+    };
+  }
+
+  /**
+   * Builds strictly PII-free projector snapshot.
+   * NEVER includes phones, emails, allergies, or drink details.
+   */
+  function buildProjectorSnapshot(mainDb, gdb, sinceRev) {
+    var pn = normalizePartyNight(gdb.partyNight);
+    var appCfg = Db.getAppConfig(mainDb);
+    var serverNowMs = Date.now();
+
+    if (typeof sinceRev === 'number' && sinceRev > 0 && sinceRev === pn.rev) {
+      return {
+        unchanged: true,
+        rev: pn.rev,
+        serverNowIso: new Date(serverNowMs).toISOString(),
+        countdownTargetIso: appCfg.countdownTargetIso || '2027-01-01T00:00:00+05:30',
+      };
+    }
+
+    var activeGame = null;
+    if (pn.projector.activeGameId) {
+      for (var i = 0; i < pn.games.length; i++) {
+        if (pn.games[i].id === pn.projector.activeGameId) {
+          activeGame = pn.games[i];
+          break;
+        }
+      }
+    }
+
+    var activeAnnouncement = null;
+    if (pn.projector.activeAnnouncementId) {
+      var anns = gdb.announcements || [];
+      for (var a = 0; a < anns.length; a++) {
+        if (anns[a].id === pn.projector.activeAnnouncementId) {
+          activeAnnouncement = {
+            id: anns[a].id,
+            title: anns[a].title,
+            body: anns[a].body,
+          };
+          break;
+        }
+      }
+    }
+
+    var activeMusic = null;
+    if (pn.projector.activeMusicRequestId) {
+      for (var mr = 0; mr < pn.musicRequests.length; mr++) {
+        if (pn.musicRequests[mr].id === pn.projector.activeMusicRequestId) {
+          activeMusic = {
+            id: pn.musicRequests[mr].id,
+            username: pn.musicRequests[mr].username,
+            song: pn.musicRequests[mr].song,
+            artist: pn.musicRequests[mr].artist || '',
+            status: pn.musicRequests[mr].status,
+          };
+          break;
+        }
+      }
+    }
+
+    // Expire "stop" overlay server-side if elapsed
+    var proj = JSON.parse(JSON.stringify(pn.projector));
+    if (proj.overlay === 'stop' && proj.overlayEndsAtMs && serverNowMs >= proj.overlayEndsAtMs) {
+      proj.overlay = null;
+      proj.overlayStartedAtMs = null;
+      proj.overlayEndsAtMs = null;
+    }
+
+    var publicPlayers = buildPublicPlayers(mainDb);
+    var playerNameMap = {};
+    for (var pIdx = 0; pIdx < publicPlayers.length; pIdx++) {
+      playerNameMap[publicPlayers[pIdx].userId] = publicPlayers[pIdx];
+    }
+
+    var activeGamePublic = activeGame
+      ? {
+          id: activeGame.id,
+          order: activeGame.order,
+          name: activeGame.name,
+          rules: activeGame.rules,
+          timerSeconds: activeGame.timerSeconds,
+          status: activeGame.status,
+          currentPlayers: (activeGame.currentPlayers || [])
+            .map(function (uid) {
+              return playerNameMap[uid] || null;
+            })
+            .filter(Boolean),
+          results: {
+            first: activeGame.results.first && playerNameMap[activeGame.results.first]
+              ? playerNameMap[activeGame.results.first].username
+              : null,
+            second: activeGame.results.second && playerNameMap[activeGame.results.second]
+              ? playerNameMap[activeGame.results.second].username
+              : null,
+            third: activeGame.results.third && playerNameMap[activeGame.results.third]
+              ? playerNameMap[activeGame.results.third].username
+              : null,
+          },
+        }
+      : null;
+
+    var overallLb = computeOverallLeaderboard(mainDb, gdb).map(function (row) {
+      return {
+        rank: row.rank,
+        userId: row.userId,
+        username: row.username,
+        hasPhoto: row.hasPhoto,
+        photoUpdatedAt: row.photoUpdatedAt,
+        points: row.points,
+        wins: row.wins,
+        gamesScored: row.gamesScored,
+      };
+    });
+
+    return {
+      unchanged: false,
+      rev: pn.rev,
+      updatedAtIso: pn.updatedAtIso,
+      serverNowIso: new Date(serverNowMs).toISOString(),
+      countdownTargetIso: appCfg.countdownTargetIso || '2027-01-01T00:00:00+05:30',
+      appName: appCfg.appName,
+      projector: proj,
+      players: publicPlayers,
+      leaderboard: overallLb,
+      activeGame: activeGamePublic,
+      activeAnnouncement: activeAnnouncement,
+      activeMusic: activeMusic,
+      musicQueue: sanitizeMusicRequests(pn.musicRequests).slice(0, 12),
+    };
+  }
+
+  return {
+    MAX_MUSIC_PER_HOUR: MAX_MUSIC_PER_HOUR,
+    MUSIC_WINDOW_MS: MUSIC_WINDOW_MS,
+    STOP_OVERLAY_DURATION_MS: STOP_OVERLAY_DURATION_MS,
+    VALID_STATUS: VALID_STATUS,
+    VALID_CENTER: VALID_CENTER,
+    VALID_FW: VALID_FW,
+    VALID_TEXT_SIZE: VALID_TEXT_SIZE,
+    VALID_MUSIC_STATUS: VALID_MUSIC_STATUS,
+    defaultPartyNight: defaultPartyNight,
+    normalizePartyNight: normalizePartyNight,
+    ensure: ensure,
+    bumpRev: bumpRev,
+    buildPublicPlayers: buildPublicPlayers,
+    computeOverallLeaderboard: computeOverallLeaderboard,
+    suggestGame1Top3: suggestGame1Top3,
+    sanitizeMusicRequests: sanitizeMusicRequests,
+    computeMusicQuota: computeMusicQuota,
+    buildProjectorSnapshot: buildProjectorSnapshot,
+  };
+})();
+
+/* ==================== Guest Music Request Handlers ==================== */
+
+function handleMusicGetRequests(token) {
+  var mainDb = Db.readCached();
+  var user = Auth.requireGuestSession(mainDb, token);
+  var gdb = GamesDb.readCached();
+  var pn = PartyNight.normalizePartyNight(gdb.partyNight);
+  var nowMs = Date.now();
+  return {
+    quota: PartyNight.computeMusicQuota(pn.musicRequests, user.id, nowMs),
+    queue: PartyNight.sanitizeMusicRequests(pn.musicRequests).slice(0, 20),
+    serverNowIso: new Date(nowMs).toISOString(),
+  };
+}
+
+function handleMusicSubmitRequest(token, payload) {
+  var mainDb = Db.readCached();
+  var user = Auth.requireGuestSession(mainDb, token);
+  requireCompleteRegistration(user);
+
+  var song = cleanText(payload && payload.song, 100);
+  var artist = cleanText(payload && payload.artist, 80);
+  if (!song || song.length < 2) {
+    throw Auth.makeError('INVALID_SONG', 'Enter a song name (at least 2 characters).');
+  }
+
+  return GamesDb.withLock(function (gdb) {
+    var pn = PartyNight.ensure(gdb);
+    var nowMs = Date.now();
+    var quota = PartyNight.computeMusicQuota(pn.musicRequests, user.id, nowMs);
+    if (quota.remaining <= 0) {
+      var waitMin = Math.max(1, Math.ceil(((quota.nextSlotAtMs || nowMs) - nowMs) / 60000));
+      throw Auth.makeError(
+        'MUSIC_RATE_LIMIT',
+        'Limit reached (3 requests per hour). Try again in ~' + waitMin + ' min.',
+        { nextSlotAtMs: quota.nextSlotAtMs, remaining: 0 }
+      );
+    }
+
+    var item = {
+      id: 'mus_' + Utilities.getUuid().slice(0, 10),
+      userId: user.id,
+      username: user.username,
+      song: song,
+      artist: artist,
+      status: 'queued',
+      createdAtIso: new Date(nowMs).toISOString(),
+      createdAtMs: nowMs,
+    };
+    pn.musicRequests.push(item);
+    // Cap history cleanly to latest 150 requests so JSON stays compact
+    if (pn.musicRequests.length > 150) {
+      pn.musicRequests = pn.musicRequests.slice(pn.musicRequests.length - 150);
+    }
+    PartyNight.bumpRev(pn);
+
+    return {
+      request: item,
+      quota: PartyNight.computeMusicQuota(pn.musicRequests, user.id, nowMs),
+      queue: PartyNight.sanitizeMusicRequests(pn.musicRequests).slice(0, 20),
+      serverNowIso: new Date(nowMs).toISOString(),
+    };
+  });
+}
+
+/* ==================== Admin Part 3 Handlers ==================== */
+
+function handleAdminGetPartyState(token) {
+  var mainDb = Db.readCached();
+  Auth.requireAdminSession(mainDb, token);
+  var gdb = GamesDb.readCached();
+  var pn = PartyNight.normalizePartyNight(gdb.partyNight);
+  return {
+    partyNight: {
+      rev: pn.rev,
+      updatedAtIso: pn.updatedAtIso,
+      games: pn.games,
+      projector: pn.projector,
+      musicRequests: PartyNight.sanitizeMusicRequests(pn.musicRequests),
+    },
+    game1Suggestion: PartyNight.suggestGame1Top3(mainDb, gdb),
+    overallLeaderboard: PartyNight.computeOverallLeaderboard(mainDb, gdb),
+    players: PartyNight.buildPublicPlayers(mainDb),
+    announcements: GamesDb.getCachedAnnouncements(gdb),
+    snapshot: PartyNight.buildProjectorSnapshot(mainDb, gdb, null),
+  };
+}
+
+function handleAdminGetProjectorSnapshot(token, payload) {
+  var mainDb = Db.readCached();
+  Auth.requireAdminSession(mainDb, token);
+  var gdb = GamesDb.readCached();
+  var sinceRev = payload && typeof payload.sinceRev === 'number' ? payload.sinceRev : null;
+  return PartyNight.buildProjectorSnapshot(mainDb, gdb, sinceRev);
+}
+
+function handleAdminUpdatePartyGame(token, payload) {
+  var mainDb = Db.readCached();
+  Auth.requireAdminSession(mainDb, token);
+  var gameId = cleanText(payload && payload.gameId, 24);
+  if (!gameId) throw Auth.makeError('BAD_REQUEST', 'gameId is required.');
+
+  return GamesDb.withLock(function (gdb) {
+    var pn = PartyNight.ensure(gdb);
+    var target = null;
+    for (var i = 0; i < pn.games.length; i++) {
+      if (pn.games[i].id === gameId) {
+        target = pn.games[i];
+        break;
+      }
+    }
+    if (!target) throw Auth.makeError('NOT_FOUND', 'Game not found.');
+
+    if (typeof payload.name === 'string' && payload.name.trim()) {
+      target.name = cleanText(payload.name, 80);
+    }
+    if (typeof payload.rules === 'string') {
+      target.rules = String(payload.rules).trim().slice(0, 600);
+    }
+    if (typeof payload.order === 'number' && isFinite(payload.order)) {
+      target.order = Math.max(1, Math.min(99, Math.round(payload.order)));
+    }
+    if (typeof payload.timerSeconds === 'number' && isFinite(payload.timerSeconds)) {
+      target.timerSeconds = Math.max(0, Math.min(3600, Math.round(payload.timerSeconds)));
+    }
+    if (payload.status && PartyNight.VALID_STATUS[payload.status]) {
+      target.status = payload.status;
+    }
+    if (Array.isArray(payload.currentPlayers)) {
+      var seen = {};
+      var validPlayers = [];
+      for (var p = 0; p < payload.currentPlayers.length && validPlayers.length < 40; p++) {
+        var uid = String(payload.currentPlayers[p] || '').trim();
+        if (uid && !seen[uid]) {
+          seen[uid] = true;
+          validPlayers.push(uid);
+        }
+      }
+      target.currentPlayers = validPlayers;
+    }
+
+    pn.games.sort(function (a, b) {
+      return a.order - b.order;
+    });
+    PartyNight.bumpRev(pn);
+
+    return {
+      game: target,
+      games: pn.games,
+      snapshot: PartyNight.buildProjectorSnapshot(mainDb, gdb, null),
+    };
+  });
+}
+
+function handleAdminSaveGameResult(token, payload) {
+  var mainDb = Db.read();
+  Auth.requireAdminSession(mainDb, token);
+  var gameId = cleanText(payload && payload.gameId, 24);
+  if (!gameId) throw Auth.makeError('BAD_REQUEST', 'gameId is required.');
+
+  var clear = Boolean(payload && payload.clear);
+  var first = clear ? null : payload.first ? String(payload.first).trim() : null;
+  var second = clear ? null : payload.second ? String(payload.second).trim() : null;
+  var third = clear ? null : payload.third ? String(payload.third).trim() : null;
+
+  var picks = [first, second, third].filter(Boolean);
+  var unique = {};
+  for (var u = 0; u < picks.length; u++) {
+    if (unique[picks[u]]) {
+      throw Auth.makeError('DUPLICATE_WINNER', 'Pick a different player for 1st, 2nd, and 3rd.');
+    }
+    unique[picks[u]] = true;
+  }
+
+  return GamesDb.withLock(function (gdb) {
+    var pn = PartyNight.ensure(gdb);
+    var target = null;
+    for (var i = 0; i < pn.games.length; i++) {
+      if (pn.games[i].id === gameId) {
+        target = pn.games[i];
+        break;
+      }
+    }
+    if (!target) throw Auth.makeError('NOT_FOUND', 'Game not found.');
+
+    target.results = {
+      first: first,
+      second: second,
+      third: third,
+      updatedAtIso: clear ? null : new Date().toISOString(),
+    };
+    if (clear && target.status === 'done') {
+      target.status = 'upcoming';
+    } else if (!clear && picks.length > 0) {
+      target.status = 'done';
+    }
+    PartyNight.bumpRev(pn);
+
+    return {
+      game: target,
+      games: pn.games,
+      overallLeaderboard: PartyNight.computeOverallLeaderboard(mainDb, gdb),
+      snapshot: PartyNight.buildProjectorSnapshot(mainDb, gdb, null),
+    };
+  });
+}
+
+function handleAdminUpdateProjectorState(token, payload) {
+  var mainDb = Db.readCached();
+  Auth.requireAdminSession(mainDb, token);
+  var patch = payload && typeof payload === 'object' ? payload : {};
+
+  return GamesDb.withLock(function (gdb) {
+    var pn = PartyNight.ensure(gdb);
+    var proj = pn.projector;
+    var nowMs = Date.now();
+
+    if (patch.resetToDefault) {
+      pn.projector = PartyNight.normalizePartyNight({ games: pn.games, musicRequests: pn.musicRequests }).projector;
+      PartyNight.bumpRev(pn);
+      return {
+        projector: pn.projector,
+        snapshot: PartyNight.buildProjectorSnapshot(mainDb, gdb, null),
+      };
+    }
+
+    if (patch.centerMode && PartyNight.VALID_CENTER[patch.centerMode]) {
+      proj.centerMode = patch.centerMode;
+    }
+    if (patch.activeGameId !== undefined) {
+      proj.activeGameId = patch.activeGameId ? String(patch.activeGameId) : null;
+    }
+    if (patch.activeAnnouncementId !== undefined) {
+      proj.activeAnnouncementId = patch.activeAnnouncementId ? String(patch.activeAnnouncementId) : null;
+    }
+    if (patch.activeMusicRequestId !== undefined) {
+      proj.activeMusicRequestId = patch.activeMusicRequestId ? String(patch.activeMusicRequestId) : null;
+    }
+    if (patch.activeMessage && typeof patch.activeMessage === 'object') {
+      proj.activeMessage = {
+        title: String(patch.activeMessage.title || '').slice(0, 120),
+        body: String(patch.activeMessage.body || '').slice(0, 500),
+        imageUrl: String(patch.activeMessage.imageUrl || '').slice(0, 300),
+      };
+    }
+    if (patch.overlay !== undefined) {
+      if (patch.overlay === 'drink') {
+        proj.overlay = 'drink';
+        proj.overlayStartedAtMs = nowMs;
+        proj.overlayEndsAtMs = null;
+      } else if (patch.overlay === 'stop') {
+        proj.overlay = 'stop';
+        proj.overlayStartedAtMs = nowMs;
+        proj.overlayEndsAtMs = nowMs + PartyNight.STOP_OVERLAY_DURATION_MS;
+      } else {
+        proj.overlay = null;
+        proj.overlayStartedAtMs = null;
+        proj.overlayEndsAtMs = null;
+      }
+    }
+    if (patch.toggles && typeof patch.toggles === 'object') {
+      if (typeof patch.toggles.showPlayers === 'boolean') proj.toggles.showPlayers = patch.toggles.showPlayers;
+      if (typeof patch.toggles.showLeaderboard === 'boolean') proj.toggles.showLeaderboard = patch.toggles.showLeaderboard;
+      if (typeof patch.toggles.showCountdown === 'boolean') proj.toggles.showCountdown = patch.toggles.showCountdown;
+      if (typeof patch.toggles.showFireworks === 'boolean') proj.toggles.showFireworks = patch.toggles.showFireworks;
+    }
+    if (patch.countdownPosition === 'top' || patch.countdownPosition === 'bottom') {
+      proj.countdownPosition = patch.countdownPosition;
+    }
+    if (patch.fireworksIntensity && PartyNight.VALID_FW[patch.fireworksIntensity]) {
+      proj.fireworksIntensity = patch.fireworksIntensity;
+    }
+    if (patch.textSize && PartyNight.VALID_TEXT_SIZE[patch.textSize]) {
+      proj.textSize = patch.textSize;
+    }
+    if (patch.fakeNowIso !== undefined) {
+      proj.fakeNowIso = patch.fakeNowIso ? String(patch.fakeNowIso).trim() : null;
+    }
+    if (patch.timerAction && typeof patch.timerAction === 'object') {
+      var act = patch.timerAction.action;
+      if (act === 'start') {
+        var dur = Math.max(0, Math.round(Number(patch.timerAction.durationSec) || proj.timer.remainingSec || proj.timer.durationSec || 60));
+        proj.timer = {
+          running: true,
+          durationSec: dur,
+          endsAtMs: nowMs + dur * 1000,
+          remainingSec: dur,
+        };
+      } else if (act === 'pause') {
+        var left = proj.timer.running && proj.timer.endsAtMs
+          ? Math.max(0, Math.ceil((proj.timer.endsAtMs - nowMs) / 1000))
+          : proj.timer.remainingSec || 0;
+        proj.timer = {
+          running: false,
+          durationSec: proj.timer.durationSec || left,
+          endsAtMs: null,
+          remainingSec: left,
+        };
+      } else if (act === 'reset') {
+        var base = Math.max(0, Math.round(Number(patch.timerAction.durationSec) || proj.timer.durationSec || 0));
+        proj.timer = {
+          running: false,
+          durationSec: base,
+          endsAtMs: null,
+          remainingSec: base,
+        };
+      }
+    }
+
+    PartyNight.bumpRev(pn);
+    return {
+      projector: proj,
+      snapshot: PartyNight.buildProjectorSnapshot(mainDb, gdb, null),
+    };
+  });
+}
+
+function handleAdminUpdateMusicRequest(token, payload) {
+  var mainDb = Db.readCached();
+  Auth.requireAdminSession(mainDb, token);
+  var id = cleanText(payload && payload.id, 30);
+  var status = payload && payload.status ? String(payload.status).trim() : '';
+  if (!id || !PartyNight.VALID_MUSIC_STATUS[status]) {
+    throw Auth.makeError('BAD_REQUEST', 'Valid request id and status are required.');
+  }
+  return GamesDb.withLock(function (gdb) {
+    var pn = PartyNight.ensure(gdb);
+    var found = null;
+    for (var i = 0; i < pn.musicRequests.length; i++) {
+      if (pn.musicRequests[i].id === id) {
+        pn.musicRequests[i].status = status;
+        found = pn.musicRequests[i];
+        break;
+      }
+    }
+    if (!found) throw Auth.makeError('NOT_FOUND', 'Music request not found.');
+    PartyNight.bumpRev(pn);
+    return {
+      request: found,
+      musicRequests: PartyNight.sanitizeMusicRequests(pn.musicRequests),
+      snapshot: PartyNight.buildProjectorSnapshot(mainDb, gdb, null),
+    };
+  });
+}
+
+function handleAdminResetPartyNight(token, payload) {
+  var mainDb = Db.read();
+  Auth.requireAdminSession(mainDb, token);
+  var clearResults = Boolean(payload && payload.clearResults);
+  var clearMusic = Boolean(payload && payload.clearMusic);
+  return GamesDb.withLock(function (gdb) {
+    var pn = PartyNight.ensure(gdb);
+    if (clearResults) {
+      for (var i = 0; i < pn.games.length; i++) {
+        pn.games[i].results = { first: null, second: null, third: null, updatedAtIso: null };
+        pn.games[i].status = 'upcoming';
+        pn.games[i].currentPlayers = [];
+      }
+    }
+    if (clearMusic) {
+      pn.musicRequests = [];
+    }
+    pn.projector = PartyNight.defaultPartyNight().projector;
+    PartyNight.bumpRev(pn);
+    return {
+      reset: true,
+      partyNight: pn,
+      overallLeaderboard: PartyNight.computeOverallLeaderboard(mainDb, gdb),
+      snapshot: PartyNight.buildProjectorSnapshot(mainDb, gdb, null),
+    };
+  });
+}
+
+function handleAdminExportPartyResults(token, payload) {
+  var mainDb = Db.read();
+  Auth.requireAdminSession(mainDb, token);
+  var gdb = GamesDb.read();
+  var pn = PartyNight.normalizePartyNight(gdb.partyNight);
+  var lb = PartyNight.computeOverallLeaderboard(mainDb, gdb);
+  var format = String((payload && payload.format) || 'csv').toLowerCase();
+
+  var nameById = {};
+  for (var i = 0; i < mainDb.users.length; i++) {
+    nameById[mainDb.users[i].id] = mainDb.users[i].username;
+  }
+
+  var gameRows = pn.games.map(function (g) {
+    return {
+      order: g.order,
+      name: g.name,
+      status: g.status,
+      first: g.results.first ? nameById[g.results.first] || g.results.first : '',
+      second: g.results.second ? nameById[g.results.second] || g.results.second : '',
+      third: g.results.third ? nameById[g.results.third] || g.results.third : '',
+    };
+  });
+
+  if (format === 'json') {
+    return {
+      format: 'json',
+      filename: 'newyear-party-results.json',
+      exportedAt: new Date().toISOString(),
+      overallLeaderboard: lb,
+      games: gameRows,
+    };
+  }
+
+  var lines = ['SECTION,RANK_OR_ORDER,NAME,POINTS_OR_FIRST,WINS_OR_SECOND,GAMES_OR_THIRD,STATUS'];
+  for (var r = 0; r < lb.length; r++) {
+    lines.push([
+      'OVERALL',
+      csvCell(lb[r].rank),
+      csvCell(lb[r].username),
+      csvCell(lb[r].points),
+      csvCell(lb[r].wins),
+      csvCell(lb[r].gamesScored),
+      'ranked',
+    ].join(','));
+  }
+  for (var gIdx = 0; gIdx < gameRows.length; gIdx++) {
+    var gr = gameRows[gIdx];
+    lines.push([
+      'GAME',
+      csvCell(gr.order),
+      csvCell(gr.name),
+      csvCell(gr.first),
+      csvCell(gr.second),
+      csvCell(gr.third),
+      csvCell(gr.status),
+    ].join(','));
+  }
+  return { format: 'csv', filename: 'newyear-party-results.csv', content: lines.join('\n') };
+}

@@ -9,6 +9,7 @@ import {
 } from '../utils/photoCache';
 import FestiveEffects from '../components/FestiveEffects';
 import NewYearCountdown from '../components/NewYearCountdown';
+import MusicRequestCard from '../components/MusicRequestCard';
 import { gameAudio } from '../utils/gameAudio';
 
 function formatDisplayName(username) {
@@ -319,6 +320,9 @@ export default function WelcomeScreen({
             </p>
           </div>
         </section>
+
+        {/* Guest Music Request Queue (3 per rolling hour, live countdown) */}
+        <MusicRequestCard onToast={onToast} />
       </main>
     </div>
   );

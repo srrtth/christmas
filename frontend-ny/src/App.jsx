@@ -258,7 +258,7 @@ export default function App() {
       )}
 
       {isProjector ? (
-        <ProjectorView onBack={() => navigate('#/admin')} onToast={showToast} />
+        <ProjectorView onToast={showToast} />
       ) : isAdmin ? (
         <AdminConsole
           onBack={() => navigate('#/')}

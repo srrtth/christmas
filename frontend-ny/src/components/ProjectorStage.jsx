@@ -1,0 +1,539 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { apiCall } from '../api/client';
+import { APP_CONFIG } from '../config/appConfig';
+import { PARTY_CONTENT } from '../config/partyContent';
+import { getCachedPhoto, setCachedPhoto } from '../utils/photoCache';
+import FestiveEffects from './FestiveEffects';
+
+function pad(n) {
+  return String(Math.max(0, Math.floor(n))).padStart(2, '0');
+}
+
+function splitRemaining(ms) {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  return {
+    totalSec,
+    days: Math.floor(totalSec / 86400),
+    hours: Math.floor((totalSec % 86400) / 3600),
+    minutes: Math.floor((totalSec % 3600) / 60),
+    seconds: totalSec % 60,
+  };
+}
+
+function formatTimer(sec) {
+  const s = Math.max(0, Math.ceil(sec));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${pad(m)}:${pad(r)}`;
+}
+
+/**
+ * Shared projector display component rendered identically in:
+ * - Full-screen `#/projector` (display only, zero buttons/menus)
+ * - Scaled live preview inside `/admin` -> Projector tab
+ *
+ * Privacy: renders strictly names, photos, points, games, music titles, and announcements.
+ */
+export default function ProjectorStage({ snapshot, preview = false, scope = 'admin' }) {
+  const [photos, setPhotos] = useState({});
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [stopExpired, setStopExpired] = useState(false);
+  const serverOffsetRef = useRef(0);
+  const railRef = useRef(null);
+
+  const proj = snapshot?.projector || {
+    centerMode: 'countdown',
+    toggles: { showPlayers: true, showLeaderboard: true, showCountdown: true, showFireworks: true },
+    countdownPosition: 'top',
+    fireworksIntensity: 'rich',
+    textSize: 'md',
+    overlay: null,
+    timer: { running: false, remainingSec: 0, endsAtMs: null },
+    activeMessage: { title: '', body: '', imageUrl: '' },
+    fakeNowIso: null,
+  };
+
+  const toggles = proj.toggles || {
+    showPlayers: true,
+    showLeaderboard: true,
+    showCountdown: true,
+    showFireworks: true,
+  };
+
+  useEffect(() => {
+    if (snapshot?.serverNowIso) {
+      const sMs = Date.parse(snapshot.serverNowIso);
+      if (!isNaN(sMs)) serverOffsetRef.current = sMs - Date.now();
+    }
+  }, [snapshot?.serverNowIso]);
+
+  // 1-second tick keeps countdown & game timer live even if network drops!
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 500);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Auto-expire "Stop drinking!" overlay smoothly after overlayEndsAtMs (4 seconds)
+  useEffect(() => {
+    if (proj.overlay !== 'stop' || !proj.overlayEndsAtMs) {
+      setStopExpired(false);
+      return undefined;
+    }
+    const left = proj.overlayEndsAtMs - (Date.now() + serverOffsetRef.current);
+    if (left <= 0) {
+      setStopExpired(true);
+      return undefined;
+    }
+    setStopExpired(false);
+    const t = window.setTimeout(() => setStopExpired(true), left);
+    return () => window.clearTimeout(t);
+  }, [proj.overlay, proj.overlayEndsAtMs]);
+
+  // Batch-load public thumbnails for left player rail + right leaderboard
+  const allUsers = useMemo(() => {
+    const map = new Map();
+    (snapshot?.players || []).forEach((p) => {
+      if (p.hasPhoto) map.set(p.userId, p);
+    });
+    (snapshot?.leaderboard || []).forEach((p) => {
+      if (p.hasPhoto) map.set(p.userId, p);
+    });
+    return Array.from(map.values());
+  }, [snapshot?.players, snapshot?.leaderboard]);
+
+  useEffect(() => {
+    if (!allUsers.length) return;
+    const immediate = {};
+    const missing = [];
+    allUsers.forEach((u) => {
+      const cached = getCachedPhoto(u.userId, u.photoUpdatedAt, true);
+      if (cached) immediate[u.userId] = cached;
+      else if (!photos[u.userId]) missing.push(u.userId);
+    });
+    if (Object.keys(immediate).length) {
+      setPhotos((prev) => ({ ...prev, ...immediate }));
+    }
+    if (!missing.length) return;
+    let active = true;
+    apiCall('game.getLeaderboardPhotos', { userIds: missing.slice(0, 30) }, { scope })
+      .then((res) => {
+        if (!active || !res?.photos) return;
+        setPhotos((prev) => ({ ...prev, ...res.photos }));
+        allUsers.forEach((u) => {
+          if (res.photos[u.userId]) {
+            setCachedPhoto(u.userId, u.photoUpdatedAt, res.photos[u.userId], true);
+          }
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [allUsers, scope]);
+
+  // Gentle auto-scroll on the left players list when content overflows
+  useEffect(() => {
+    if (preview || !toggles.showPlayers) return undefined;
+    const el = railRef.current;
+    if (!el) return undefined;
+    let dir = 1;
+    const id = window.setInterval(() => {
+      if (!el || el.scrollHeight <= el.clientHeight + 8) return;
+      el.scrollTop += dir * 0.7;
+      if (el.scrollTop + el.clientHeight >= el.scrollHeight - 2) dir = -1;
+      else if (el.scrollTop <= 1) dir = 1;
+    }, 35);
+    return () => window.clearInterval(id);
+  }, [preview, toggles.showPlayers, snapshot?.players?.length]);
+
+  const targetMs = useMemo(() => {
+    const parsed = Date.parse(snapshot?.countdownTargetIso || APP_CONFIG.countdownTargetIso);
+    return isNaN(parsed) ? Date.parse('2027-01-01T00:00:00+05:30') : parsed;
+  }, [snapshot?.countdownTargetIso]);
+
+  // Support admin rehearsal fake clock for testing the midnight override!
+  const effectiveNowMs = useMemo(() => {
+    if (proj.fakeNowIso) {
+      const f = Date.parse(proj.fakeNowIso);
+      if (!isNaN(f)) return f;
+    }
+    return nowMs + serverOffsetRef.current;
+  }, [proj.fakeNowIso, nowMs]);
+
+  const remainingMs = Math.max(0, targetMs - effectiveNowMs);
+  const parts = splitRemaining(remainingMs);
+  const isMidnight = parts.totalSec === 0;
+
+  const timerSecLeft = useMemo(() => {
+    const tm = proj.timer;
+    if (!tm) return 0;
+    if (tm.running && tm.endsAtMs) {
+      return Math.max(0, Math.ceil((tm.endsAtMs - (nowMs + serverOffsetRef.current)) / 1000));
+    }
+    return Math.max(0, tm.remainingSec || 0);
+  }, [proj.timer, nowMs]);
+
+  const activeOverlay =
+    proj.overlay === 'drink'
+      ? 'drink'
+      : proj.overlay === 'stop' && !stopExpired
+        ? 'stop'
+        : null;
+
+  const fireworksMode = isMidnight
+    ? 'barrage'
+    : !toggles.showFireworks || proj.centerMode === 'blank'
+      ? 'off'
+      : proj.fireworksIntensity || 'rich';
+
+  const textScaleClass =
+    proj.textSize === 'lg' ? 'text-[1.12rem]' : proj.textSize === 'sm' ? 'text-[0.88rem]' : 'text-base';
+
+  const isBlank = !isMidnight && proj.centerMode === 'blank';
+  const centerOccupied =
+    proj.centerMode !== 'countdown' && proj.centerMode !== 'blank';
+
+  const players = snapshot?.players || [];
+  const leaderboard = snapshot?.leaderboard || [];
+  const activeGame = snapshot?.activeGame || null;
+  const activeAnn = snapshot?.activeAnnouncement || null;
+  const activeMusic = snapshot?.activeMusic || null;
+  const activeMsg = proj.activeMessage || { title: '', body: '', imageUrl: '' };
+
+  function renderCountdownBlock(compact) {
+    if (!toggles.showCountdown) return null;
+    if (compact) {
+      return (
+        <div className="flex items-center justify-center gap-6 border-y border-white/20 bg-bottleDark/90 px-6 py-2.5">
+          <span className="text-xs font-light tracking-wide text-white/70">2027 · IST</span>
+          <span className="font-display text-2xl tabular-nums text-white md:text-3xl">
+            {pad(parts.days)}d : {pad(parts.hours)}h : {pad(parts.minutes)}m : {pad(parts.seconds)}s
+          </span>
+        </div>
+      );
+    }
+    return (
+      <div className="text-center">
+        <p className="text-xs font-light tracking-wide text-white/75 md:text-sm">
+          Countdown to 1 January 2027 · IST
+        </p>
+        <div className="mt-5 grid grid-cols-4 gap-4 md:gap-8">
+          {[
+            { label: 'Days', val: pad(parts.days) },
+            { label: 'Hours', val: pad(parts.hours) },
+            { label: 'Minutes', val: pad(parts.minutes) },
+            { label: 'Seconds', val: pad(parts.seconds) },
+          ].map((u) => (
+            <div key={u.label} className="border-l border-white/20 pl-3 first:border-l-0 first:pl-0">
+              <div className="font-display text-5xl font-normal tabular-nums text-white md:text-8xl">
+                {u.val}
+              </div>
+              <div className="mt-1.5 text-xs font-light text-white/70 md:text-sm">{u.label}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  function renderCenterContent() {
+    if (proj.centerMode === 'game' && activeGame) {
+      return (
+        <div className="w-full max-w-2xl space-y-5 border-y border-white/30 bg-bottle/95 px-7 py-8 text-center">
+          <p className="text-xs font-medium text-emeraldLux">
+            Game {activeGame.order} · {activeGame.status === 'live' ? 'Live now' : activeGame.status === 'done' ? 'Finished' : 'Up next'}
+          </p>
+          <h2 className="font-display text-4xl font-normal leading-tight text-white md:text-6xl">
+            {activeGame.name}
+          </h2>
+          {activeGame.rules && (
+            <p className="mx-auto max-w-xl text-base font-light leading-relaxed text-white/85 md:text-xl">
+              {activeGame.rules}
+            </p>
+          )}
+          {(timerSecLeft > 0 || proj.timer?.running) && (
+            <div className="mx-auto inline-block border border-crimson bg-bottleDark px-8 py-3">
+              <div className="text-[11px] font-light text-white/70">Timer</div>
+              <div className="font-display text-5xl tabular-nums text-white md:text-6xl">
+                {formatTimer(timerSecLeft)}
+              </div>
+            </div>
+          )}
+          {activeGame.currentPlayers?.length > 0 && (
+            <div className="border-t border-white/20 pt-4">
+              <p className="mb-2 text-xs font-light text-white/65">Playing now</p>
+              <div className="flex flex-wrap justify-center gap-3 text-sm md:text-base">
+                {activeGame.currentPlayers.map((cp) => (
+                  <span key={cp.userId} className="border border-white/30 bg-bottleDark px-3 py-1 text-white">
+                    @{cp.username}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+          {(activeGame.results?.first || activeGame.results?.second || activeGame.results?.third) && (
+            <div className="flex flex-wrap justify-center gap-5 border-t border-white/20 pt-4 text-sm md:text-base">
+              {activeGame.results.first && (
+                <span className="text-snow">1st · <strong>@{activeGame.results.first}</strong> (+3)</span>
+              )}
+              {activeGame.results.second && (
+                <span className="text-snow/90">2nd · <strong>@{activeGame.results.second}</strong> (+2)</span>
+              )}
+              {activeGame.results.third && (
+                <span className="text-snow/80">3rd · <strong>@{activeGame.results.third}</strong> (+1)</span>
+              )}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    if (proj.centerMode === 'announcement' && activeAnn) {
+      return (
+        <div className="lux-light w-full max-w-2xl border-t-4 border-crimson px-8 py-10 text-center">
+          <p className="text-xs font-medium text-crimson">Announcement</p>
+          <h2 className="mt-2 font-display text-4xl font-normal text-bottle md:text-5xl">
+            {activeAnn.title}
+          </h2>
+          <p className="mt-4 whitespace-pre-line text-lg font-light leading-relaxed text-bottle/90 md:text-2xl">
+            {activeAnn.body}
+          </p>
+        </div>
+      );
+    }
+
+    if (proj.centerMode === 'message') {
+      return (
+        <div className="lux-light w-full max-w-2xl border-t-4 border-emeraldLux px-8 py-10 text-center">
+          {activeMsg.title && (
+            <h2 className="font-display text-4xl font-normal text-bottle md:text-6xl">
+              {activeMsg.title}
+            </h2>
+          )}
+          {activeMsg.body && (
+            <p className="mt-4 whitespace-pre-line text-lg font-light leading-relaxed text-bottle/90 md:text-2xl">
+              {activeMsg.body}
+            </p>
+          )}
+        </div>
+      );
+    }
+
+    if (proj.centerMode === 'music' && activeMusic) {
+      return (
+        <div className="w-full max-w-xl border-y-2 border-emeraldLux bg-bottleDark/95 px-8 py-10 text-center">
+          <p className="text-xs font-medium text-emeraldLux">Music request · Up next</p>
+          <h2 className="mt-3 font-display text-4xl font-normal leading-tight text-white md:text-6xl">
+            {activeMusic.song}
+          </h2>
+          {activeMusic.artist && (
+            <p className="mt-2 text-xl font-light text-white/85 md:text-2xl">{activeMusic.artist}</p>
+          )}
+          <p className="mt-5 text-sm font-light text-white/70">
+            Requested by <span className="font-medium text-white">@{activeMusic.username}</span>
+          </p>
+        </div>
+      );
+    }
+
+    if (proj.centerMode === 'welcome_image') {
+      const imgUrl = activeMsg.imageUrl || PARTY_CONTENT.welcome.image;
+      return (
+        <div className="w-full max-w-3xl overflow-hidden border border-white/30 bg-bottleDark">
+          <img
+            src={imgUrl}
+            alt="New Year Welcome"
+            className="max-h-[60vh] w-full object-contain"
+          />
+        </div>
+      );
+    }
+
+    return renderCountdownBlock(false);
+  }
+
+  return (
+    <div
+      className={`relative overflow-hidden bg-bottle text-white ${
+        preview ? 'aspect-video w-full border border-white/25' : 'h-screen w-screen'
+      } ${textScaleClass}`}
+    >
+      {!preview && <FestiveEffects mode={fireworksMode} />}
+
+      {/* Static subtle backdrop in admin preview so preview stays silky-fast */}
+      {preview && !isBlank && (
+        <div className="pointer-events-none absolute inset-0 bg-bottle" aria-hidden="true" />
+      )}
+
+      {/* BLANK SCREEN MODE (overridden automatically at midnight!) */}
+      {isBlank ? (
+        <div className="absolute inset-0 bg-bottle" />
+      ) : isMidnight ? (
+        /* MIDNIGHT OVERRIDE — overrides EVERYTHING */
+        <div className="relative z-10 flex h-full w-full flex-col items-center justify-center px-8 text-center">
+          <p className="text-sm font-light tracking-widest text-white/80 md:text-lg">
+            1 January 2027 · 00:00 IST
+          </p>
+          <h1 className="mt-4 font-display text-6xl font-normal italic leading-tight text-white md:text-9xl">
+            Happy New Year 2027!
+          </h1>
+          <p className="mt-6 text-lg font-light text-white/85 md:text-2xl">
+            {snapshot?.appName || 'Sree Eshwara Nilayam'}
+          </p>
+        </div>
+      ) : (
+        /* MAIN 3-COLUMN STAGE */
+        <div className="relative z-10 flex h-full w-full flex-col">
+          {/* Compact docked countdown (top) */}
+          {centerOccupied && proj.countdownPosition === 'top' && renderCountdownBlock(true)}
+
+          <div className="grid min-h-0 flex-1 grid-cols-12 gap-4 px-5 py-5 md:gap-6 md:px-8 md:py-6">
+            {/* LEFT: Registered Players Rail (auto-scroll) */}
+            {toggles.showPlayers && (
+              <aside className="col-span-3 flex min-h-0 flex-col border-r border-white/20 pr-4">
+                <div className="mb-3 flex items-baseline justify-between border-b border-white/15 pb-2">
+                  <h3 className="font-display text-lg font-normal text-white md:text-2xl">
+                    Players
+                  </h3>
+                  <span className="text-xs font-light tabular-nums text-white/70">
+                    {players.length}
+                  </span>
+                </div>
+                <div ref={railRef} className="min-h-0 flex-1 space-y-2.5 overflow-hidden pr-1">
+                  {players.length === 0 ? (
+                    <p className="text-xs font-light text-white/55">Waiting for guests…</p>
+                  ) : (
+                    players.map((p) => {
+                      const img = photos[p.userId];
+                      return (
+                        <div key={p.userId} className="flex items-center gap-3">
+                          {img ? (
+                            <img
+                              src={img}
+                              alt={p.username}
+                              className="h-9 w-9 shrink-0 border border-white/35 object-cover md:h-11 md:w-11"
+                              style={{ borderRadius: '2px' }}
+                            />
+                          ) : (
+                            <div
+                              className="flex h-9 w-9 shrink-0 items-center justify-center border border-white/30 bg-emeraldLux font-display text-xs text-white md:h-11 md:w-11"
+                              style={{ borderRadius: '2px' }}
+                            >
+                              {p.username.slice(0, 2)}
+                            </div>
+                          )}
+                          <span className="truncate text-sm font-light text-white/95 md:text-base">
+                            @{p.username}
+                          </span>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </aside>
+            )}
+
+            {/* CENTER: Countdown OR Active Game / Message / Announcement / Music / Welcome Image */}
+            <main
+              className={`flex min-h-0 flex-col items-center justify-center px-2 ${
+                toggles.showPlayers && toggles.showLeaderboard
+                  ? 'col-span-6'
+                  : toggles.showPlayers || toggles.showLeaderboard
+                    ? 'col-span-9'
+                    : 'col-span-12'
+              }`}
+            >
+              {renderCenterContent()}
+            </main>
+
+            {/* RIGHT: Overall Leaderboard (3/2/1 pts, standard tie ranking) */}
+            {toggles.showLeaderboard && (
+              <aside className="col-span-3 flex min-h-0 flex-col border-l border-white/20 pl-4">
+                <div className="mb-3 flex items-baseline justify-between border-b border-white/15 pb-2">
+                  <h3 className="font-display text-lg font-normal text-white md:text-2xl">
+                    Standings
+                  </h3>
+                  <span className="text-[11px] font-light text-white/65">3 · 2 · 1 pts</span>
+                </div>
+                <div className="min-h-0 flex-1 space-y-2 overflow-hidden">
+                  {leaderboard.length === 0 ? (
+                    <p className="text-xs font-light text-white/55">
+                      Points appear after Game 1 results.
+                    </p>
+                  ) : (
+                    leaderboard.slice(0, 12).map((row) => {
+                      const img = photos[row.userId];
+                      return (
+                        <div
+                          key={row.userId}
+                          className={`flex items-center justify-between gap-2 border-b pb-2 transition-all duration-500 ${
+                            row.rank === 1
+                              ? 'border-crimson bg-crimson/15 px-2 py-1.5'
+                              : 'border-white/15'
+                          }`}
+                        >
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <span className="w-6 shrink-0 font-display text-sm tabular-nums text-white/80 md:text-base">
+                              #{row.rank}
+                            </span>
+                            {img ? (
+                              <img
+                                src={img}
+                                alt={row.username}
+                                className="h-7 w-7 shrink-0 border border-white/35 object-cover md:h-9 md:w-9"
+                                style={{ borderRadius: '2px' }}
+                              />
+                            ) : (
+                              <div
+                                className="flex h-7 w-7 shrink-0 items-center justify-center border border-white/30 bg-pine font-display text-[10px] text-white md:h-9 md:w-9"
+                                style={{ borderRadius: '2px' }}
+                              >
+                                {row.username.slice(0, 2)}
+                              </div>
+                            )}
+                            <span className="truncate text-sm font-normal text-white md:text-base">
+                              @{row.username}
+                            </span>
+                          </div>
+                          <span className="shrink-0 font-display text-lg tabular-nums text-white md:text-2xl">
+                            {row.points}
+                          </span>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </aside>
+            )}
+          </div>
+
+          {/* Compact docked countdown (bottom) */}
+          {centerOccupied && proj.countdownPosition === 'bottom' && renderCountdownBlock(true)}
+        </div>
+      )}
+
+      {/* DRINK! / STOP DRINKING! OVERLAY (above stage, below midnight override) */}
+      {!isMidnight && activeOverlay === 'drink' && (
+        <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-crimson/95 px-6 text-center">
+          <div className="animate-pulse font-display text-7xl font-medium tracking-wide text-white md:text-[10rem]">
+            DRINK! 🍻
+          </div>
+          <p className="mt-4 text-xl font-light text-white/90 md:text-3xl">
+            Bottoms up, everyone!
+          </p>
+        </div>
+      )}
+
+      {!isMidnight && activeOverlay === 'stop' && (
+        <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-emeraldLux/95 px-6 text-center">
+          <div className="font-display text-6xl font-normal text-white md:text-9xl">
+            Stop drinking!
+          </div>
+          <p className="mt-4 text-lg font-light text-white/90 md:text-2xl">
+            Back to the party in a moment…
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}

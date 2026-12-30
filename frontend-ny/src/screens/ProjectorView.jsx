@@ -1,213 +1,144 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { apiCall } from '../api/client';
-import NewYearCountdown from '../components/NewYearCountdown';
-import FestiveEffects from '../components/FestiveEffects';
-import Leaderboard from '../components/Leaderboard';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { apiCall, getAdminToken, setAdminToken } from '../api/client';
+import {
+  broadcastProjectorSnapshot,
+  readCachedProjectorSnapshot,
+  subscribeProjectorSnapshot,
+} from '../utils/projectorSync';
+import ProjectorStage from '../components/ProjectorStage';
 
 /**
- * Full-screen live projector view: monumental Bodoni Moda countdown + live headcount.
- * Uses `admin.getProjectorStats`, which strictly strips ALL phone numbers and emails server-side.
+ * Full-screen, display-only projector view (`#/projector` and `#/admin/projector`).
+ * - Zero menus or buttons once authenticated.
+ * - Instant <10 ms updates from /admin on the same laptop via BroadcastChannel + localStorage mirror.
+ * - Automatic Apps Script `sinceRev` polling + reconnect on network hiccups; keeps last state & live countdown.
  */
-export default function ProjectorView({ onBack, onToast }) {
-  const [stats, setStats] = useState(null);
-  const [lbData, setLbData] = useState({ leaderboard: [], leaderboardFrozen: false });
-  const [mode, setMode] = useState('headcount'); // 'headcount' | 'leaderboard'
-  const [paused, setPaused] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [isNewYear, setIsNewYear] = useState(false);
+export default function ProjectorView({ onToast }) {
+  const [authed, setAuthed] = useState(Boolean(getAdminToken()));
+  const [adminUser, setAdminUser] = useState('admin');
+  const [adminPassword, setAdminPassword] = useState('');
+  const [loggingIn, setLoggingIn] = useState(false);
+  const [snapshot, setSnapshot] = useState(() => readCachedProjectorSnapshot());
+  const [offline, setOffline] = useState(false);
+  const revRef = useRef(snapshot?.rev || 0);
 
-  const loadStats = useCallback(async () => {
-    setLoading(true);
+  const applySnapshot = useCallback((next) => {
+    if (!next?.projector) return;
+    if (typeof next.rev === 'number' && revRef.current && next.rev < revRef.current) return;
+    revRef.current = next.rev || revRef.current;
+    setSnapshot(next);
+    setOffline(false);
+  }, []);
+
+  const pollServer = useCallback(async () => {
+    if (!getAdminToken()) return;
     try {
-      const [head, lb] = await Promise.all([
-        apiCall('admin.getProjectorStats', {}, { scope: 'admin' }),
-        apiCall('admin.getProjectorLeaderboard', {}, { scope: 'admin' }),
-      ]);
-      setStats(head);
-      setLbData(lb);
+      const res = await apiCall(
+        'admin.getProjectorSnapshot',
+        { sinceRev: revRef.current || undefined },
+        { scope: 'admin' }
+      );
+      setOffline(false);
+      if (!res?.unchanged && res?.projector) {
+        applySnapshot(res);
+        broadcastProjectorSnapshot(res);
+      } else if (res?.serverNowIso) {
+        setSnapshot((prev) =>
+          prev ? { ...prev, serverNowIso: res.serverNowIso } : prev
+        );
+      }
+    } catch (err) {
+      if (err?.code === 'ADMIN_UNAUTHORIZED') {
+        setAdminToken('');
+        setAuthed(false);
+      } else {
+        setOffline(true);
+      }
+    }
+  }, [applySnapshot]);
+
+  // Same-laptop instant updates (<10 ms)
+  useEffect(() => {
+    if (!authed) return undefined;
+    return subscribeProjectorSnapshot((snap) => {
+      applySnapshot(snap);
+    });
+  }, [authed, applySnapshot]);
+
+  // Initial sync + fallback polling for second-device & reconnect recovery
+  useEffect(() => {
+    if (!authed) return undefined;
+    pollServer();
+    const id = window.setInterval(pollServer, 3000);
+    return () => window.clearInterval(id);
+  }, [authed, pollServer]);
+
+  async function handleLogin(e) {
+    e.preventDefault();
+    setLoggingIn(true);
+    try {
+      const data = await apiCall(
+        'admin.login',
+        { username: adminUser.trim(), password: adminPassword.trim() },
+        { token: '' }
+      );
+      setAdminToken(data.token);
+      setAdminPassword('');
+      setAuthed(true);
     } catch (err) {
       onToast?.({ type: 'error', message: err.message });
     } finally {
-      setLoading(false);
-    }
-  }, [onToast]);
-
-  useEffect(() => {
-    loadStats();
-  }, [loadStats]);
-
-  useEffect(() => {
-    if (paused) return undefined;
-    const id = window.setInterval(loadStats, 20000);
-    return () => window.clearInterval(id);
-  }, [paused, loadStats]);
-
-  function toggleFullscreen() {
-    if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen?.().catch(() => {});
-    } else {
-      document.exitFullscreen?.().catch(() => {});
+      setLoggingIn(false);
     }
   }
 
-  const maxFunnel = Math.max(1, stats?.actFunnel?.[1] || 1);
+  if (!authed) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-bottle px-6 text-white">
+        <form onSubmit={handleLogin} className="lux-light w-full max-w-sm space-y-5 p-8">
+          <div>
+            <p className="text-xs font-medium text-emeraldLux">Projector display</p>
+            <h1 className="mt-1 font-display text-3xl font-normal text-bottle">Admin sign in</h1>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-bottle/75">Username</label>
+            <input
+              type="text"
+              required
+              value={adminUser}
+              onChange={(e) => setAdminUser(e.target.value)}
+              className="input-light"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-bottle/75">Password</label>
+            <input
+              type="password"
+              required
+              value={adminPassword}
+              onChange={(e) => setAdminPassword(e.target.value)}
+              className="input-light"
+            />
+          </div>
+          <button type="submit" disabled={loggingIn} className="btn-primary w-full">
+            {loggingIn ? 'Opening projector…' : 'Open projector view'}
+          </button>
+        </form>
+      </div>
+    );
+  }
 
   return (
-    <div className="relative min-h-screen overflow-x-clip bg-bottle px-6 py-6 text-white safe-top safe-bottom md:px-14 md:py-10">
-      <FestiveEffects mode={isNewYear || mode === 'leaderboard' ? 'barrage' : 'rich'} />
-
-      <div className="relative z-10 mx-auto max-w-6xl space-y-8 md:space-y-10">
-        {/* Top bar */}
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/20 pb-5">
-          <div className="flex items-baseline gap-6">
-            <button
-              type="button"
-              onClick={onBack}
-              className="border-b border-white/40 pb-0.5 text-sm font-light text-white hover:border-white"
-            >
-              Back
-            </button>
-            <div>
-              <p className="text-xs font-light text-white/70">Live headcount</p>
-              <h1 className="font-display text-3xl font-normal text-white md:text-5xl">
-                {stats?.appName || 'New Year 2027'}
-              </h1>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setMode((m) => (m === 'headcount' ? 'leaderboard' : 'headcount'))}
-              className="btn-primary px-4 py-2 text-xs"
-            >
-              {mode === 'headcount' ? 'Leaderboard' : 'Headcount'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setPaused((p) => !p)}
-              className="btn-ghost px-3 py-2 text-xs"
-            >
-              {paused ? 'Resume' : 'Live'}
-            </button>
-            <button
-              type="button"
-              onClick={loadStats}
-              disabled={loading}
-              className="btn-ghost px-3 py-2 text-xs"
-            >
-              {loading ? '…' : 'Refresh'}
-            </button>
-            <button
-              type="button"
-              onClick={toggleFullscreen}
-              className="btn-ghost px-3 py-2 text-xs"
-            >
-              Fullscreen
-            </button>
-          </div>
-        </header>
-
-        {/* Monumental Countdown to Jan 1, 2027 00:00 IST */}
-        <NewYearCountdown
-          serverNowIso={stats?.serverNowIso}
-          targetIso={stats?.countdownTargetIso}
-          variant="projector"
-          onZero={() => setIsNewYear(true)}
+    <div className="relative h-screen w-screen overflow-hidden bg-bottle">
+      <ProjectorStage snapshot={snapshot} preview={false} scope="admin" />
+      {/* Tiny passive indicator ONLY when offline/reconnecting — zero menus or buttons */}
+      {offline && (
+        <div
+          className="pointer-events-none fixed bottom-2 right-3 z-50 h-2.5 w-2.5 rounded-full bg-crimson/70"
+          title="Reconnecting…"
+          aria-hidden="true"
         />
-
-        {mode === 'leaderboard' ? (
-          <section className="pt-2">
-            <Leaderboard
-              rows={lbData.leaderboard || []}
-              frozen={Boolean(lbData.leaderboardFrozen)}
-              projector
-              scope="admin"
-            />
-          </section>
-        ) : (
-          <>
-            {/* KPI hairline grid */}
-            <section className="grid grid-cols-2 gap-6 border-b border-white/20 pb-8 md:grid-cols-4 md:gap-10">
-              {[
-                { label: 'Coming', value: stats?.confirmed ?? '—', accent: 'border-t-emeraldLux' },
-                { label: 'Not answered', value: stats?.unanswered ?? '—', accent: 'border-t-white/60' },
-                { label: 'Said No', value: stats?.declined ?? '—', accent: 'border-t-crimson' },
-                { label: 'Signed up', value: stats?.registeredComplete ?? '—', accent: 'border-t-white/30' },
-              ].map((kpi) => (
-                <div key={kpi.label} className={`border-t-2 pt-5 text-center ${kpi.accent}`}>
-                  <div className="font-display text-6xl font-normal tabular-nums text-white md:text-8xl">
-                    {kpi.value}
-                  </div>
-                  <div className="mt-2 text-sm font-light text-white/75 md:text-base">
-                    {kpi.label}
-                  </div>
-                </div>
-              ))}
-            </section>
-
-            {/* Step Funnel */}
-            <section className="space-y-6">
-              <div className="flex items-baseline justify-between">
-                <h2 className="font-display text-2xl font-normal text-white md:text-3xl">
-                  How far guests got
-                </h2>
-                <span className="text-xs font-light text-white/65">
-                  {stats?.updatedAt
-                    ? `${new Date(stats.updatedAt).toLocaleTimeString('en-IN', {
-                        timeZone: 'Asia/Kolkata',
-                      })} IST`
-                    : '…'}
-                </span>
-              </div>
-              <div className="space-y-5">
-                {[
-                  { label: 'Choose a pill', count: stats?.actFunnel?.[1] || 0, color: 'bg-emeraldLux' },
-                  { label: 'A door has appeared', count: stats?.actFunnel?.[2] || 0, color: 'bg-white' },
-                  { label: 'Take the escalator', count: stats?.actFunnel?.[3] || 0, color: 'bg-crimson' },
-                  { label: 'Confirmed', count: stats?.actFunnel?.finale || 0, color: 'bg-emeraldLux' },
-                ].map((row) => {
-                  const pct = Math.min(100, Math.round((row.count / maxFunnel) * 100));
-                  return (
-                    <div key={row.label} className="space-y-2">
-                      <div className="flex items-baseline justify-between text-base md:text-lg">
-                        <span className="font-light text-white">{row.label}</span>
-                        <span className="font-display text-2xl tabular-nums text-white">
-                          {row.count}
-                        </span>
-                      </div>
-                      <div className="h-1.5 w-full bg-white/15">
-                        <div
-                          className={`h-full transition-all duration-500 ${row.color}`}
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-
-            {/* Confirmed guest usernames only (NO phones, NO emails) */}
-            <section className="border-t border-white/20 pt-8">
-              <h2 className="mb-4 font-display text-2xl font-normal text-white md:text-3xl">
-                Who’s coming
-              </h2>
-              {!stats?.recentConfirmed?.length ? (
-                <p className="text-sm font-light text-white/60">Waiting for the first Yes…</p>
-              ) : (
-                <div className="flex flex-wrap gap-x-6 gap-y-2 text-base font-light text-white/90 md:text-lg">
-                  {stats.recentConfirmed.map((g) => (
-                    <span key={g.id} className="border-b border-white/25 pb-0.5">
-                      @{g.username}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </section>
-          </>
-        )}
-      </div>
+      )}
     </div>
   );
 }

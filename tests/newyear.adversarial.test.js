@@ -236,7 +236,7 @@ function createNyHarness(options = {}) {
   };
 
   vm.createContext(sandbox);
-  for (const file of ['db.gs', 'auth.gs', 'mailer.gs', 'games.gs', 'drinks.gs', 'main.gs']) {
+  for (const file of ['db.gs', 'auth.gs', 'mailer.gs', 'games.gs', 'drinks.gs', 'party.gs', 'main.gs']) {
     const code = fs.readFileSync(path.join(BACKEND_DIR, file), 'utf8');
     vm.runInContext(code, sandbox, { filename: file });
   }
@@ -1354,5 +1354,182 @@ test('20. Brevo provider adapter sends v3 SMTP API payload and handles HTTP 429 
   assert.equal(throttled.ok, true);
   assert.equal(throttled.data.status, 'pending');
 });
+
+test('21. Part 3: 10-game rehearsal, Game 1 suggestion, 3/2/1 sum, and standard tie ranking (1,1,3)', () => {
+  const h = createNyHarness();
+  const a = registerCompleteGuest(h, { username: 'alpha', phone: '9800000001', email: 'alpha@example.com', pin: '2027' });
+  const b = registerCompleteGuest(h, { username: 'bravo', phone: '9800000002', email: 'bravo@example.com', pin: '2027' });
+  const c = registerCompleteGuest(h, { username: 'charlie', phone: '9800000003', email: 'charlie@example.com', pin: '2027' });
+  const d = registerCompleteGuest(h, { username: 'delta', phone: '9800000004', email: 'delta@example.com', pin: '2027' });
+
+  // Confirm all & score Game 1 online
+  for (const [u, dist] of [[a, 80], [b, 60], [c, 40]]) {
+    h.call('rsvp.startOrResume', {}, u.token);
+    h.call('rsvp.answerYes', { act: 1 }, u.token);
+    h.call('rsvp.answerYes', { act: 2 }, u.token);
+    h.call('rsvp.answerYes', { act: 3 }, u.token);
+    h.call('game.savePreferences', { food: 'veg', allergies: { none: true } }, u.token);
+    const sr = h.call('game.startRun', { ride: 'cab', bottle: 'water', isPractice: false }, u.token);
+    h.call('game.finishRun', { runId: sr.data.run.runId, distance: dist, bottles: 5, hitObstacle: 'pothole' }, u.token);
+  }
+
+  const adminToken = h.call('admin.login', { username: ADMIN_USER, password: ADMIN_PASS }).data.token;
+  const party = h.call('admin.getPartyState', {}, adminToken);
+  assert.equal(party.ok, true);
+  assert.equal(party.data.partyNight.games.length, 10);
+  assert.equal(party.data.partyNight.games[0].name, 'Road to the Party');
+  assert.equal(party.data.game1Suggestion.first.username, 'alpha');
+  assert.equal(party.data.game1Suggestion.second.username, 'bravo');
+  assert.equal(party.data.game1Suggestion.third.username, 'charlie');
+
+  // Rehearse all 10 games (G1: alpha=3, bravo=2, charlie=1; G2: bravo=3, alpha=2, delta=1 -> alpha & bravo tied at 5 -> rank 1, 1, 3, 3!)
+  assert.equal(
+    h.call('admin.saveGameResult', { gameId: 'g1', first: a.state.me.id, second: b.state.me.id, third: c.state.me.id }, adminToken).ok,
+    true
+  );
+  const res2 = h.call(
+    'admin.saveGameResult',
+    { gameId: 'g2', first: b.state.me.id, second: a.state.me.id, third: d.state.me.id },
+    adminToken
+  );
+  assert.equal(res2.ok, true);
+
+  const lb = res2.data.overallLeaderboard;
+  assert.equal(lb[0].points, 5);
+  assert.equal(lb[1].points, 5);
+  assert.equal(lb[0].rank, 1);
+  assert.equal(lb[1].rank, 1);
+  assert.equal(lb[2].points, 1);
+  assert.equal(lb[2].rank, 3);
+  assert.equal(lb[3].rank, 3);
+
+  // Save G3..G10 cleanly to verify full 10-game rehearsal
+  for (let i = 3; i <= 10; i++) {
+    const r = h.call(
+      'admin.saveGameResult',
+      { gameId: 'g' + i, first: c.state.me.id, second: d.state.me.id, third: a.state.me.id },
+      adminToken
+    );
+    assert.equal(r.ok, true);
+  }
+  const finalParty = h.call('admin.getPartyState', {}, adminToken).data.overallLeaderboard;
+  // c: 1 + 8*3 = 25, a: 3 + 2 + 8*1 = 13, d: 1 + 8*2 = 17, b: 2 + 3 = 5
+  const byName = Object.fromEntries(finalParty.map((r) => [r.username, r.points]));
+  assert.deepEqual(byName, { charlie: 25, delta: 17, alpha: 13, bravo: 5 });
+
+  // Export CSV works
+  const exp = h.call('admin.exportPartyResults', { format: 'csv' }, adminToken);
+  assert.equal(exp.ok, true);
+  assert.match(exp.data.content, /OVERALL,1,charlie,25/);
+  assert.match(exp.data.content, /GAME,1,Road to the Party/);
+});
+
+test('22. Part 3: edit and undo game result never double-counts points', () => {
+  const h = createNyHarness();
+  const a = registerCompleteGuest(h, { username: 'edita', phone: '9800000011', email: 'edita@example.com', pin: '2027' });
+  const b = registerCompleteGuest(h, { username: 'editb', phone: '9800000012', email: 'editb@example.com', pin: '2027' });
+  const adminToken = h.call('admin.login', { username: ADMIN_USER, password: ADMIN_PASS }).data.token;
+
+  h.call('admin.saveGameResult', { gameId: 'g2', first: a.state.me.id, second: b.state.me.id }, adminToken);
+  // Edit same game multiple times (swap 1st/2nd)
+  h.call('admin.saveGameResult', { gameId: 'g2', first: b.state.me.id, second: a.state.me.id }, adminToken);
+  const afterEdit = h.call('admin.saveGameResult', { gameId: 'g2', first: b.state.me.id, second: a.state.me.id }, adminToken).data.overallLeaderboard;
+  assert.equal(afterEdit[0].username, 'editb');
+  assert.equal(afterEdit[0].points, 3);
+  assert.equal(afterEdit[1].username, 'edita');
+  assert.equal(afterEdit[1].points, 2);
+
+  // Duplicate winner in same game rejected
+  const dup = h.call('admin.saveGameResult', { gameId: 'g2', first: a.state.me.id, second: a.state.me.id }, adminToken);
+  assert.equal(dup.ok, false);
+  assert.equal(dup.error.code, 'DUPLICATE_WINNER');
+
+  // Undo / clear restores points to 0 and status to upcoming
+  const cleared = h.call('admin.saveGameResult', { gameId: 'g2', clear: true }, adminToken);
+  assert.equal(cleared.ok, true);
+  assert.equal(cleared.data.game.status, 'upcoming');
+  assert.equal(cleared.data.overallLeaderboard.length, 0);
+});
+
+test('23. Part 3: projector snapshot strips ALL contacts, allergies, and drink details', () => {
+  const h = createNyHarness();
+  const u = registerCompleteGuest(h, { username: 'privguest', phone: '9876543210', email: 'secretmail@example.com', pin: '2027' });
+  h.call('rsvp.startOrResume', {}, u.token);
+  h.call('rsvp.answerYes', { act: 1 }, u.token);
+  h.call('rsvp.answerYes', { act: 2 }, u.token);
+  h.call('rsvp.answerYes', { act: 3 }, u.token);
+  h.call('game.savePreferences', { food: 'non_veg', allergies: { none: false, presets: ['Peanuts'], otherText: 'Shellfish' } }, u.token);
+  h.call('drinks.save', { isDrinker: true, byob: true, drinks: [{ type: 'beer', brand: 'Heineken', quantity: 6 }], plannedDrinks: 9 }, u.token);
+
+  // Guest token CANNOT fetch projector snapshot
+  assert.equal(h.call('admin.getProjectorSnapshot', {}, u.token).ok, false);
+
+  const adminToken = h.call('admin.login', { username: ADMIN_USER, password: ADMIN_PASS }).data.token;
+  const raw = JSON.stringify(h.call('admin.getProjectorSnapshot', {}, adminToken).data);
+  for (const secret of ['9876543210', 'secretmail@example.com', 'Peanuts', 'Shellfish', 'Heineken', 'non_veg']) {
+    assert.equal(raw.includes(secret), false, `Projector leaked: ${secret}`);
+  }
+  assert.equal(raw.includes('privguest'), true);
+});
+
+test('24. Part 3: sinceRev fast-path, overlays (drink/stop), and fake midnight clock persist', () => {
+  const h = createNyHarness();
+  const adminToken = h.call('admin.login', { username: ADMIN_USER, password: ADMIN_PASS }).data.token;
+
+  const snap1 = h.call('admin.getProjectorSnapshot', {}, adminToken).data;
+  assert.equal(snap1.unchanged, false);
+  const unchanged = h.call('admin.getProjectorSnapshot', { sinceRev: snap1.rev }, adminToken).data;
+  assert.equal(unchanged.unchanged, true);
+
+  // Trigger Drink overlay + fake midnight clock
+  const d1 = h.call('admin.updateProjectorState', { overlay: 'drink', fakeNowIso: '2027-01-01T00:00:00+05:30' }, adminToken).data;
+  assert.equal(d1.projector.overlay, 'drink');
+  assert.equal(d1.projector.fakeNowIso, '2027-01-01T00:00:00+05:30');
+  assert.ok(d1.snapshot.rev > snap1.rev);
+
+  // Refresh restores exact state
+  const refreshed = h.call('admin.getProjectorSnapshot', { sinceRev: snap1.rev }, adminToken).data;
+  assert.equal(refreshed.unchanged, false);
+  assert.equal(refreshed.projector.overlay, 'drink');
+  assert.equal(refreshed.projector.fakeNowIso, '2027-01-01T00:00:00+05:30');
+
+  // Stop overlay sets a 4s auto-expiry
+  const s1 = h.call('admin.updateProjectorState', { overlay: 'stop' }, adminToken).data;
+  assert.equal(s1.projector.overlay, 'stop');
+  assert.ok(s1.projector.overlayEndsAtMs > s1.projector.overlayStartedAtMs);
+});
+
+test('25. Part 3: guest music requests enforce 3/hour rolling rate limit and update cleanly in admin', () => {
+  const h = createNyHarness();
+  const u = registerCompleteGuest(h, { username: 'djguest', phone: '9800000099', email: 'dj@example.com', pin: '2027' });
+
+  const r1 = h.call('music.submitRequest', { song: 'Song One', artist: 'Artist A' }, u.token);
+  const r2 = h.call('music.submitRequest', { song: 'Song Two', artist: 'Artist B' }, u.token);
+  const r3 = h.call('music.submitRequest', { song: 'Song Three' }, u.token);
+  assert.equal(r1.ok, true);
+  assert.equal(r2.ok, true);
+  assert.equal(r3.ok, true);
+  assert.equal(r3.data.quota.remaining, 0);
+  assert.ok(r3.data.quota.nextSlotAtMs > Date.now());
+
+  // 4th request inside same hour MUST be blocked server-side!
+  const r4 = h.call('music.submitRequest', { song: 'Song Four' }, u.token);
+  assert.equal(r4.ok, false);
+  assert.equal(r4.error.code, 'MUSIC_RATE_LIMIT');
+
+  // Admin can mark request playing and project it without leaking phone/email
+  const adminToken = h.call('admin.login', { username: ADMIN_USER, password: ADMIN_PASS }).data.token;
+  const upd = h.call('admin.updateMusicRequest', { id: r1.data.request.id, status: 'playing' }, adminToken);
+  assert.equal(upd.ok, true);
+  assert.equal(upd.data.request.status, 'playing');
+
+  const proj = h.call('admin.updateProjectorState', { centerMode: 'music', activeMusicRequestId: r1.data.request.id }, adminToken);
+  assert.equal(proj.ok, true);
+  assert.equal(proj.data.snapshot.activeMusic.song, 'Song One');
+  const raw = JSON.stringify(proj.data.snapshot);
+  assert.equal(raw.includes('9800000099'), false);
+  assert.equal(raw.includes('dj@example.com'), false);
+});
+
 
 

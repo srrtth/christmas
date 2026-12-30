@@ -918,3 +918,37 @@ function sendAllTestEmails(recipientEmail) {
   console.log(JSON.stringify(summary, null, 2));
   return summary;
 }
+
+/**
+ * Safe owner-only Brevo diagnostic (never logs the full API key!).
+ * Prints key prefix, length, formatting flags, and GET /v3/account status.
+ */
+function diagnoseBrevoKey() {
+  var raw = PropertiesService.getScriptProperties().getProperty('BREVO_API_KEY') || '';
+  var trimmed = raw.trim();
+  var info = {
+    provider: Mailer.getProvider(),
+    senderEmail: Db.getOptionalProperty('SENDER_EMAIL', ''),
+    keyPresent: trimmed.length > 0,
+    rawLength: raw.length,
+    trimmedLength: trimmed.length,
+    prefix: trimmed.slice(0, 8),
+    hasWhitespaceOrNewline: raw !== trimmed || /\s/.test(trimmed),
+    hasQuotes: /^["']|["']$/.test(trimmed),
+    hasAsterisks: trimmed.indexOf('*') >= 0,
+  };
+  if (trimmed) {
+    var res = UrlFetchApp.fetch('https://api.brevo.com/v3/account', {
+      method: 'get',
+      headers: {
+        'api-key': trimmed,
+        accept: 'application/json',
+      },
+      muteHttpExceptions: true,
+    });
+    info.accountHttpStatus = res.getResponseCode();
+    info.accountResponse = res.getContentText().slice(0, 240);
+  }
+  console.log(JSON.stringify(info, null, 2));
+  return info;
+}

@@ -1,7 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiCall, getAdminToken, setAdminToken } from '../api/client';
+import { broadcastProjectorSnapshot } from '../utils/projectorSync';
 import AdminGamePanel from '../components/AdminGamePanel';
 import AdminDrinksPanel from '../components/AdminDrinksPanel';
+import AdminProjectorPanel from '../components/AdminProjectorPanel';
+import AdminPartyGamesPanel from '../components/AdminPartyGamesPanel';
+import AdminOverallLeaderboard from '../components/AdminOverallLeaderboard';
+import AdminAnnouncementsPanel from '../components/AdminAnnouncementsPanel';
 
 function formatIst(iso) {
   if (!iso) return '—';
@@ -30,10 +35,11 @@ export default function AdminConsole({ onBack, onOpenProjector, onToast }) {
   const [authed, setAuthed] = useState(Boolean(getAdminToken()));
   const [adminUser, setAdminUser] = useState('admin');
   const [adminPassword, setAdminPassword] = useState('');
-  const [activeTab, setActiveTab] = useState('guests'); // 'guests' | 'emails' | 'game'
+  const [activeTab, setActiveTab] = useState('projector'); // 'projector'|'games'|'leaderboard'|'guests'|'drinks'|'announcements'|'messages'
   const [loading, setLoading] = useState(false);
 
   const [dashboard, setDashboard] = useState(null);
+  const [partyState, setPartyState] = useState(null);
   const [guests, setGuests] = useState([]);
   const [guestQuery, setGuestQuery] = useState('');
   const [guestFilter, setGuestFilter] = useState('all');
@@ -62,17 +68,34 @@ export default function AdminConsole({ onBack, onOpenProjector, onToast }) {
     [onToast]
   );
 
+  const loadPartyState = useCallback(async () => {
+    try {
+      const party = await apiCall('admin.getPartyState', {}, { scope: 'admin' });
+      setPartyState(party);
+      if (party?.snapshot) {
+        broadcastProjectorSnapshot(party.snapshot);
+      }
+    } catch (err) {
+      handleAuthError(err);
+    }
+  }, [handleAuthError]);
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [dash, guestRes, logRes] = await Promise.all([
+      const [dash, guestRes, logRes, party] = await Promise.all([
         apiCall('admin.getDashboard', {}, { scope: 'admin' }),
         apiCall('admin.getGuests', { query: guestQuery, status: guestFilter }, { scope: 'admin' }),
         apiCall('admin.getEmailLogs', { limit: 80 }, { scope: 'admin' }),
+        apiCall('admin.getPartyState', {}, { scope: 'admin' }),
       ]);
       setDashboard(dash);
       setGuests(guestRes.guests || []);
       setEmailLogs(logRes.logs || []);
+      setPartyState(party);
+      if (party?.snapshot) {
+        broadcastProjectorSnapshot(party.snapshot);
+      }
     } catch (err) {
       handleAuthError(err);
     } finally {
@@ -372,8 +395,7 @@ export default function AdminConsole({ onBack, onOpenProjector, onToast }) {
             <div className="border-l-2 border-crimson bg-bottleDark px-4 py-3 text-xs text-white">
               Low daily email quota: only <strong>{dashboard.stats.dailyEmailQuotaLeft}</strong>{' '}
               {dashboard.stats.emailProvider} email(s) left today. Set{' '}
-              <code>EMAIL_PROVIDER=resend</code> in Apps Script Properties if you need more than
-              100/day.
+              <code>EMAIL_PROVIDER=brevo</code> (300/day free) in Apps Script Properties if needed.
             </div>
           )}
 
@@ -396,19 +418,22 @@ export default function AdminConsole({ onBack, onOpenProjector, onToast }) {
           ))}
         </section>
 
-        {/* Underline navigation tabs */}
-        <nav className="flex gap-8 border-b border-white/20 text-sm">
+        {/* 7 Exact Underline Navigation Tabs */}
+        <nav className="flex gap-6 overflow-x-auto border-b border-white/20 text-sm whitespace-nowrap">
           {[
+            { id: 'projector', label: 'Projector' },
+            { id: 'games', label: 'Games' },
+            { id: 'leaderboard', label: 'Leaderboard' },
             { id: 'guests', label: `Guests (${guests.length})` },
-            { id: 'emails', label: 'Emails' },
-            { id: 'game', label: 'Game & updates' },
-            { id: 'drinks', label: 'Drinks check' },
+            { id: 'drinks', label: 'Drinks' },
+            { id: 'announcements', label: 'Announcements' },
+            { id: 'messages', label: 'Messages' },
           ].map((tabItem) => (
             <button
               key={tabItem.id}
               type="button"
               onClick={() => setActiveTab(tabItem.id)}
-              className={`-mb-px pb-3 transition-colors ${
+              className={`-mb-px shrink-0 pb-3 transition-colors ${
                 activeTab === tabItem.id
                   ? 'border-b-2 border-crimson font-medium text-white'
                   : 'font-light text-white/65 hover:text-white'
@@ -418,6 +443,45 @@ export default function AdminConsole({ onBack, onOpenProjector, onToast }) {
             </button>
           ))}
         </nav>
+
+        {activeTab === 'projector' && (
+          <AdminProjectorPanel
+            partyState={partyState}
+            onPartyUpdate={setPartyState}
+            onOpenProjector={() => {
+              const w = window.open('#/projector', 'ny_projector_window');
+              if (!w) onOpenProjector?.();
+            }}
+            onToast={onToast}
+            onAuthError={handleAuthError}
+          />
+        )}
+
+        {activeTab === 'games' && (
+          <div className="space-y-12">
+            <AdminPartyGamesPanel
+              partyState={partyState}
+              onPartyUpdate={setPartyState}
+              onToast={onToast}
+              onAuthError={handleAuthError}
+            />
+            <div className="border-t border-white/25 pt-10">
+              <p className="mb-4 text-xs font-medium text-emeraldLux">
+                Game 1 online controls (Road to the Party)
+              </p>
+              <AdminGamePanel onToast={onToast} onAuthError={handleAuthError} />
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'leaderboard' && (
+          <AdminOverallLeaderboard
+            partyState={partyState}
+            onPartyUpdate={setPartyState}
+            onToast={onToast}
+            onAuthError={handleAuthError}
+          />
+        )}
 
         {activeTab === 'guests' && (
           <section className="space-y-6">
@@ -563,15 +627,21 @@ export default function AdminConsole({ onBack, onOpenProjector, onToast }) {
           </section>
         )}
 
-        {activeTab === 'game' && (
-          <AdminGamePanel onToast={onToast} onAuthError={handleAuthError} />
+        {activeTab === 'announcements' && (
+          <AdminAnnouncementsPanel
+            partyState={partyState}
+            onPartyUpdate={setPartyState}
+            onReloadParty={loadPartyState}
+            onToast={onToast}
+            onAuthError={handleAuthError}
+          />
         )}
 
         {activeTab === 'drinks' && (
           <AdminDrinksPanel onToast={onToast} onAuthError={handleAuthError} />
         )}
 
-        {activeTab === 'emails' && (
+        {activeTab === 'messages' && (
           <div className="grid gap-10 lg:grid-cols-2">
             {/* Composer on crisp soft-white contrast panel */}
             <form onSubmit={handleCreateCampaign} className="lux-light space-y-5 p-6 md:p-8">
