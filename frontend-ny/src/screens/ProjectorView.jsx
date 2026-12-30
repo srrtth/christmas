@@ -5,6 +5,7 @@ import {
   readCachedProjectorSnapshot,
   subscribeProjectorSnapshot,
 } from '../utils/projectorSync';
+import { subscribeTabMirror } from '../utils/tabMirror';
 import ProjectorStage from '../components/ProjectorStage';
 
 /**
@@ -19,6 +20,7 @@ export default function ProjectorView({ onToast }) {
   const [adminPassword, setAdminPassword] = useState('');
   const [loggingIn, setLoggingIn] = useState(false);
   const [snapshot, setSnapshot] = useState(() => readCachedProjectorSnapshot());
+  const [mirrorStream, setMirrorStream] = useState(null);
   const [offline, setOffline] = useState(false);
   const revRef = useRef(snapshot?.rev || 0);
 
@@ -78,6 +80,14 @@ export default function ProjectorView({ onToast }) {
       applySnapshot(snap);
     });
   }, [authed, applySnapshot]);
+
+  // Live Chrome tab mirror (YouTube / any tab) over local WebRTC loopback
+  useEffect(() => {
+    if (!authed) return undefined;
+    return subscribeTabMirror((stream) => {
+      setMirrorStream(stream);
+    });
+  }, [authed]);
 
   // Initial sync + fallback polling for second-device & reconnect recovery
   useEffect(() => {
@@ -144,7 +154,12 @@ export default function ProjectorView({ onToast }) {
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-bottle">
-      <ProjectorStage snapshot={snapshot} preview={false} scope="admin" />
+      <ProjectorStage
+        snapshot={snapshot}
+        preview={false}
+        scope="admin"
+        mirrorStream={mirrorStream}
+      />
       {/* Tiny passive indicator ONLY when offline/reconnecting — zero menus or buttons */}
       {offline && (
         <div

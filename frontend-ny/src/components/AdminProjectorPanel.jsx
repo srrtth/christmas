@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { apiCall } from '../api/client';
 import { broadcastProjectorSnapshot } from '../utils/projectorSync';
+import { tabMirrorSender } from '../utils/tabMirror';
 import ProjectorStage from './ProjectorStage';
 
 function extractYouTubeId(input) {
@@ -91,6 +92,31 @@ export default function AdminProjectorPanel({
   const [selectedAnnId, setSelectedAnnId] = useState('');
   const [ytInput, setYtInput] = useState('');
   const [ytTitle, setYtTitle] = useState('');
+  const [mirrorActive, setMirrorActive] = useState(() => tabMirrorSender.isActive());
+  const [mirrorLabel, setMirrorLabel] = useState('');
+
+  async function handleStartMirror() {
+    try {
+      const label = await tabMirrorSender.start((active, tabName) => {
+        setMirrorActive(active);
+        setMirrorLabel(tabName || '');
+      });
+      setMirrorActive(true);
+      setMirrorLabel(label);
+      onToast?.({ type: 'success', message: `Mirroring "${label}" live to projector!` });
+    } catch (err) {
+      if (err?.name !== 'NotAllowedError') {
+        onToast?.({ type: 'error', message: err.message });
+      }
+    }
+  }
+
+  function handleStopMirror() {
+    tabMirrorSender.stop();
+    setMirrorActive(false);
+    setMirrorLabel('');
+    onToast?.({ type: 'info', message: 'Stopped tab mirror — projector returned to previous screen.' });
+  }
 
   const snapshot = partyState?.snapshot || null;
   const proj = partyState?.partyNight?.projector || {
@@ -263,7 +289,12 @@ export default function AdminProjectorPanel({
               Open full projector window
             </button>
           </div>
-          <ProjectorStage snapshot={snapshot} preview scope="admin" />
+          <ProjectorStage
+            snapshot={snapshot}
+            preview
+            scope="admin"
+            mirrorActive={mirrorActive}
+          />
           <p className="text-[11px] font-light text-white/60">
             Extended display syncs instantaneously (&lt;10 ms) via BroadcastChannel + saves to server for refreshes and second devices.
           </p>
@@ -555,7 +586,53 @@ export default function AdminProjectorPanel({
         </div>
       </section>
 
-      {/* YouTube Viewer — inline player bar + Show-on-projector toggle + Chrome tab fallback */}
+      {/* Live Chrome Tab Mirror (REAL YouTube browsing/playlists/audio straight to projector!) */}
+      <section className="border-2 border-emeraldLux bg-bottleDark p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-medium text-emeraldLux">Live YouTube &amp; any tab mirror</p>
+            <h3 className="font-display text-2xl font-normal text-white">
+              Share your YouTube Chrome tab onto the projector
+            </h3>
+            <p className="mt-1 text-xs font-light text-white/75">
+              Open real YouTube in a Chrome tab, browse &amp; play anything (even embed-blocked videos or mixes), and mirror it live at 60 fps right onto the projector stage.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => window.open('https://www.youtube.com', '_blank', 'noopener,noreferrer')}
+              className="btn-ghost px-4 py-2.5 text-xs"
+            >
+              1. Open YouTube tab
+            </button>
+            {mirrorActive ? (
+              <button
+                type="button"
+                onClick={handleStopMirror}
+                className="btn-primary px-5 py-2.5 text-xs"
+              >
+                Stop mirroring
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleStartMirror}
+                className="btn-secondary px-5 py-2.5 text-xs"
+              >
+                2. Mirror YouTube tab to projector
+              </button>
+            )}
+          </div>
+        </div>
+        {mirrorActive && (
+          <div className="border-l-4 border-crimson bg-crimson/15 px-4 py-2.5 text-xs text-white">
+            <strong>Live on projector:</strong> {mirrorLabel || 'Chrome tab'} — control play, pause, and search directly in your YouTube tab. Audio plays straight from that tab (mirror is muted to avoid echo).
+          </div>
+        )}
+      </section>
+
+      {/* Optional single-video URL embedder */}
       <section className="lux-light space-y-4 p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>

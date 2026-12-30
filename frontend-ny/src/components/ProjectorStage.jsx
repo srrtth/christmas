@@ -34,12 +34,30 @@ function formatTimer(sec) {
  *
  * Privacy: renders strictly names, photos, points, games, music titles, and announcements.
  */
-export default function ProjectorStage({ snapshot, preview = false, scope = 'admin' }) {
+export default function ProjectorStage({
+  snapshot,
+  preview = false,
+  scope = 'admin',
+  mirrorStream = null,
+  mirrorActive = false,
+}) {
   const [photos, setPhotos] = useState({});
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [stopExpired, setStopExpired] = useState(false);
   const serverOffsetRef = useRef(0);
   const railRef = useRef(null);
+  const mirrorVideoRef = useRef(null);
+
+  useEffect(() => {
+    const el = mirrorVideoRef.current;
+    if (!el) return;
+    if (mirrorStream) {
+      el.srcObject = mirrorStream;
+      el.play?.().catch(() => {});
+    } else {
+      el.srcObject = null;
+    }
+  }, [mirrorStream]);
 
   const proj = snapshot?.projector || {
     centerMode: 'countdown',
@@ -189,9 +207,10 @@ export default function ProjectorStage({ snapshot, preview = false, scope = 'adm
   const textScaleClass =
     proj.textSize === 'lg' ? 'text-[1.12rem]' : proj.textSize === 'sm' ? 'text-[0.88rem]' : 'text-base';
 
-  const isBlank = !isMidnight && proj.centerMode === 'blank';
+  const isBlank = !isMidnight && !mirrorStream && !mirrorActive && proj.centerMode === 'blank';
   const centerOccupied =
-    proj.centerMode !== 'countdown' && proj.centerMode !== 'blank';
+    Boolean(mirrorStream || mirrorActive) ||
+    (proj.centerMode !== 'countdown' && proj.centerMode !== 'blank');
 
   const players = snapshot?.players || [];
   const leaderboard = snapshot?.leaderboard || [];
@@ -238,6 +257,31 @@ export default function ProjectorStage({ snapshot, preview = false, scope = 'adm
   }
 
   function renderCenterContent() {
+    if (mirrorStream || mirrorActive) {
+      if (preview) {
+        return (
+          <div className="flex aspect-video w-full max-w-2xl flex-col items-center justify-center border border-emeraldLux bg-bottleDark p-6 text-center">
+            <p className="text-xs font-medium text-emeraldLux">Live Chrome tab mirror</p>
+            <p className="mt-2 font-display text-2xl text-white">YouTube / Chrome tab live</p>
+            <p className="mt-1 text-[11px] font-light text-white/60">
+              Streaming directly to the projector screen
+            </p>
+          </div>
+        );
+      }
+      return (
+        <div className="flex h-full w-full items-center justify-center overflow-hidden border border-white/25 bg-black">
+          <video
+            ref={mirrorVideoRef}
+            autoPlay
+            playsInline
+            muted
+            className="max-h-full max-w-full object-contain"
+          />
+        </div>
+      );
+    }
+
     if (proj.centerMode === 'game' && activeGame) {
       return (
         <div className="w-full max-w-2xl space-y-5 border-y border-white/30 bg-bottle/95 px-7 py-8 text-center">
