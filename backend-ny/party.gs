@@ -283,6 +283,7 @@ var PartyNight = (function () {
       countdownPosition: 'top', // 'top' | 'bottom'
       fireworksIntensity: 'rich', // 'off' | 'subtle' | 'rich' | 'barrage'
       textSize: 'md', // 'sm' | 'md' | 'lg'
+      zoom: 1, // 0.5 to 1.5 (overscan / projector fit)
       fakeNowIso: null, // Admin rehearsal helper for midnight override test
     };
   }
@@ -436,6 +437,10 @@ var PartyNight = (function () {
         countdownPosition: p.countdownPosition === 'bottom' ? 'bottom' : 'top',
         fireworksIntensity: VALID_FW[p.fireworksIntensity] ? p.fireworksIntensity : 'rich',
         textSize: VALID_TEXT_SIZE[p.textSize] ? p.textSize : 'md',
+        zoom:
+          typeof p.zoom === 'number' && isFinite(p.zoom)
+            ? Math.max(0.5, Math.min(1.5, Math.round(p.zoom * 100) / 100))
+            : 1,
         fakeNowIso: typeof p.fakeNowIso === 'string' && p.fakeNowIso.trim() ? p.fakeNowIso.trim() : null,
       },
       musicRequests: Array.isArray(raw.musicRequests) ? raw.musicRequests : [],
@@ -1218,6 +1223,9 @@ function handleAdminUpdateProjectorState(token, payload) {
     }
     if (patch.textSize && PartyNight.VALID_TEXT_SIZE[patch.textSize]) {
       proj.textSize = patch.textSize;
+    }
+    if (typeof patch.zoom === 'number' && isFinite(patch.zoom)) {
+      proj.zoom = Math.max(0.5, Math.min(1.5, Math.round(patch.zoom * 100) / 100));
     }
     if (patch.fakeNowIso !== undefined) {
       proj.fakeNowIso = patch.fakeNowIso ? String(patch.fakeNowIso).trim() : null;

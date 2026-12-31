@@ -166,9 +166,18 @@ export default function AdminProjectorPanel({
     countdownPosition: 'top',
     fireworksIntensity: 'rich',
     textSize: 'md',
+    zoom: 1,
     centerMode: 'countdown',
     overlay: null,
     fakeNowIso: null,
+  };
+  const currentZoom =
+    typeof proj.zoom === 'number' && isFinite(proj.zoom)
+      ? Math.max(0.5, Math.min(1.5, Math.round(proj.zoom * 100) / 100))
+      : 1;
+  const adjustZoom = (delta) => {
+    const next = Math.max(0.5, Math.min(1.5, Math.round((currentZoom + delta) * 20) / 20));
+    patchProjector({ zoom: next });
   };
   const announcements = partyState?.announcements || [];
   const musicRequests = partyState?.partyNight?.musicRequests || [];
@@ -649,6 +658,42 @@ export default function AdminProjectorPanel({
                 {sz.label}
               </button>
             ))}
+          </div>
+          <div className="space-y-1.5 pt-1">
+            <p className="text-[11px] font-light text-white/65">
+              Projector zoom (fit screen if edges get clipped)
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => adjustZoom(-0.05)}
+                disabled={currentZoom <= 0.5}
+                className="flex-1 border border-white/35 bg-bottleDark py-2 font-display text-xl text-white hover:border-white disabled:opacity-40"
+                style={{ borderRadius: '2px' }}
+                aria-label="Zoom out projector"
+              >
+                −
+              </button>
+              <button
+                type="button"
+                onClick={() => patchProjector({ zoom: 1 })}
+                className="min-w-[78px] border border-emeraldLux bg-emeraldLux/25 px-3 py-2 text-center text-sm font-medium tabular-nums text-white hover:bg-emeraldLux/40"
+                style={{ borderRadius: '2px' }}
+                title="Click to reset zoom to 100%"
+              >
+                {Math.round(currentZoom * 100)}%
+              </button>
+              <button
+                type="button"
+                onClick={() => adjustZoom(0.05)}
+                disabled={currentZoom >= 1.5}
+                className="flex-1 border border-white/35 bg-bottleDark py-2 font-display text-xl text-white hover:border-white disabled:opacity-40"
+                style={{ borderRadius: '2px' }}
+                aria-label="Zoom in projector"
+              >
+                +
+              </button>
+            </div>
           </div>
         </div>
 

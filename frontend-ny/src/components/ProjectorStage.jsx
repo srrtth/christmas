@@ -225,6 +225,17 @@ export default function ProjectorStage({
 
   const textScaleClass =
     proj.textSize === 'lg' ? 'text-[1.12rem]' : proj.textSize === 'sm' ? 'text-[0.88rem]' : 'text-base';
+  const zoomFactor =
+    typeof proj.zoom === 'number' && isFinite(proj.zoom)
+      ? Math.max(0.5, Math.min(1.5, proj.zoom))
+      : 1;
+  const contentZoomStyle =
+    !preview && zoomFactor !== 1
+      ? {
+          transform: `scale(${zoomFactor})`,
+          transformOrigin: 'center center',
+        }
+      : undefined;
 
   const isBlank = !isMidnight && !showMirror && proj.centerMode === 'blank';
   const centerOccupied =
@@ -547,7 +558,9 @@ export default function ProjectorStage({
       {/* BLANK SCREEN MODE (overridden automatically at midnight!) */}
       {isBlank ? (
         <div className="absolute inset-0 bg-bottle" />
-      ) : isMidnight ? (
+      ) : (
+        <div className="relative z-10 h-full w-full" style={contentZoomStyle}>
+          {isMidnight ? (
         /* MIDNIGHT OVERRIDE — overrides EVERYTHING */
         <div className="relative z-10 flex h-full w-full flex-col items-center justify-center px-8 text-center">
           <p className="text-sm font-light tracking-widest text-white/80 md:text-lg">
@@ -697,6 +710,8 @@ export default function ProjectorStage({
                 {snapshot.partyCode}
               </span>
             </div>
+          )}
+        </div>
           )}
         </div>
       )}
