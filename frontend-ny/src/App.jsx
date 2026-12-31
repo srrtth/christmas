@@ -18,6 +18,7 @@ import { lazyWithRetry } from './utils/lazyWithRetry';
 
 const DrinksCheck = lazyWithRetry(() => import('./screens/DrinksCheck'));
 const INTENDED_ROUTE_KEY = 'ny_party_intended_route';
+const PENDING_PARTY_CODE_KEY = 'ny_party_pending_code';
 const APP_STATE_CACHE_KEY = 'ny_party_cached_state_v1';
 const GAME_CACHE_KEY = 'ny_party_cached_game_v1';
 const DRINKS_CACHE_KEY = 'ny_party_cached_drinks_v1';
@@ -127,6 +128,8 @@ export default function App() {
       } catch {}
       if (intended === '#/drinks') {
         navigate('#/drinks');
+      } else if (intended && intended.startsWith('#/party')) {
+        navigate(intended);
       } else if (state.rsvp.status === 'confirmed') {
         navigate('#/welcome');
       } else if (state.rsvp.status === 'in_progress' || state.rsvp.status === 'declined') {
@@ -137,12 +140,24 @@ export default function App() {
     }
   }
 
-  // Remember `#/drinks` email deep-link if guest hits it while logged out
+  // Remember `#/drinks` or QR `#/party?code=XXXX` deep-link if guest hits it while logged out
   useEffect(() => {
     const h = window.location.hash || '';
     if (h === '#/drinks' || h === '#drinks') {
       try {
         window.sessionStorage.setItem(INTENDED_ROUTE_KEY, '#/drinks');
+      } catch {}
+    } else if (h.startsWith('#/party') || h.startsWith('#party')) {
+      try {
+        window.sessionStorage.setItem(INTENDED_ROUTE_KEY, h.startsWith('#/') ? h : `#/${h.slice(1)}`);
+        const qIdx = h.indexOf('?');
+        if (qIdx >= 0) {
+          const code = new URLSearchParams(h.slice(qIdx + 1)).get('code') || '';
+          const clean = code.replace(/\D+/g, '').slice(0, 4);
+          if (clean.length === 4) {
+            window.sessionStorage.setItem(PENDING_PARTY_CODE_KEY, clean);
+          }
+        }
       } catch {}
     }
   }, []);
@@ -310,7 +325,7 @@ export default function App() {
             onToast={showToast}
           />
         </React.Suspense>
-      ) : route === '#/party' || route === '#party' ? (
+      ) : route.startsWith('#/party') || route.startsWith('#party') ? (
         <PartyLiveScreen
           state={appState}
           onExitHome={() => navigate('#/welcome')}

@@ -4,6 +4,21 @@ import FestiveEffects from '../components/FestiveEffects';
 import MusicRequestCard from '../components/MusicRequestCard';
 
 const PARTY_CODE_KEY = 'ny_party_unlocked_code_v1';
+const PENDING_PARTY_CODE_KEY = 'ny_party_pending_code';
+
+function extractCodeFromQr() {
+  try {
+    const h = window.location.hash || '';
+    const qIdx = h.indexOf('?');
+    if (qIdx >= 0) {
+      const c = (new URLSearchParams(h.slice(qIdx + 1)).get('code') || '').replace(/\D+/g, '').slice(0, 4);
+      if (c.length === 4) return c;
+    }
+    const pending = (window.sessionStorage.getItem(PENDING_PARTY_CODE_KEY) || '').replace(/\D+/g, '').slice(0, 4);
+    if (pending.length === 4) return pending;
+  } catch {}
+  return '';
+}
 
 function readSavedCode() {
   try {
@@ -22,12 +37,49 @@ function saveCode(code) {
 
 export default function PartyLiveScreen({ state, onExitHome, onToast }) {
   const [savedCode, setSavedCode] = useState(readSavedCode);
-  const [codeInput, setCodeInput] = useState('');
+  const [codeInput, setCodeInput] = useState(() => extractCodeFromQr());
   const [verifying, setVerifying] = useState(false);
   const [requestingDrink, setRequestingDrink] = useState(false);
   const [cooldownEndMs, setCooldownEndMs] = useState(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [error, setError] = useState('');
+
+  // Auto-verify & enter party seamlessly when guest opens via QR scan (`#/party?code=XXXX`)!
+  useEffect(() => {
+    const qrCode = extractCodeFromQr();
+    if (!qrCode) return;
+    if (qrCode === savedCode) {
+      try {
+        window.sessionStorage.removeItem(PENDING_PARTY_CODE_KEY);
+      } catch {}
+      return;
+    }
+    let active = true;
+    setVerifying(true);
+    setError('');
+    setCodeInput(qrCode);
+    apiCall('party.verifyCode', { code: qrCode })
+      .then((res) => {
+        if (!active) return;
+        saveCode(res.partyCode);
+        setSavedCode(res.partyCode);
+        setCodeInput('');
+        try {
+          window.sessionStorage.removeItem(PENDING_PARTY_CODE_KEY);
+        } catch {}
+        onToast?.({ type: 'success', message: 'QR verified — you’re in the party!' });
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(err.message);
+      })
+      .finally(() => {
+        if (active) setVerifying(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [savedCode, onToast]);
 
   useEffect(() => {
     if (!cooldownEndMs || cooldownEndMs <= Date.now()) return undefined;

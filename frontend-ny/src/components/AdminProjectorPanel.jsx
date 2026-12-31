@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { apiCall } from '../api/client';
 import { broadcastProjectorSnapshot } from '../utils/projectorSync';
 import { tabMirrorSender } from '../utils/tabMirror';
 import { drinkAudio } from '../utils/drinkAudio';
 import ProjectorStage from './ProjectorStage';
+import PartyQrCode from './PartyQrCode';
 
 function extractYouTubeId(input) {
   const s = String(input || '').trim();
@@ -95,6 +96,27 @@ export default function AdminProjectorPanel({
   const [ytTitle, setYtTitle] = useState('');
   const [mirrorActive, setMirrorActive] = useState(() => tabMirrorSender.isActive());
   const [mirrorLabel, setMirrorLabel] = useState('');
+  const [showQrPreview, setShowQrPreview] = useState(false);
+  const projectorAudioUnlockedRef = useRef(false);
+
+  // Track whether #/projector tab is open & audio-unlocked so DRINK! plays once with zero echo
+  useEffect(() => {
+    if (!('BroadcastChannel' in window)) return undefined;
+    const ch = new BroadcastChannel('ny_party_audio_state_v1');
+    const onMsg = (ev) => {
+      if (ev?.data?.type === 'PROJECTOR_AUDIO') {
+        projectorAudioUnlockedRef.current = Boolean(ev.data.unlocked);
+      }
+    };
+    ch.addEventListener('message', onMsg);
+    try {
+      ch.postMessage({ type: 'PING' });
+    } catch {}
+    return () => {
+      ch.removeEventListener('message', onMsg);
+      ch.close();
+    };
+  }, []);
 
   async function handleStartMirror() {
     try {
@@ -133,8 +155,15 @@ export default function AdminProjectorPanel({
   const musicRequests = partyState?.partyNight?.musicRequests || [];
   const drinkRequests = partyState?.partyNight?.drinkRequests || [];
   const partyCode = partyState?.partyNight?.partyCode || snapshot?.partyCode || '—';
+  const isCodeShown = proj.centerMode === 'party_code';
 
   async function patchProjector(patch, optimisticLabel = '') {
+    // Guarantee sound plays on laptop/projector speakers when Admin presses DRINK!
+    // If #/projector isn't unlocked yet, play directly inside this user click gesture (zero echo!).
+    if (patch.overlay === 'drink' && !projectorAudioUnlockedRef.current) {
+      drinkAudio.play('admin');
+    }
+
     // Optimistically push to the extended display IMMEDIATELY (<10 ms) before Apps Script responds!
     if (snapshot && !patch.resetToDefault) {
       const nextProj = {
@@ -358,8 +387,8 @@ export default function AdminProjectorPanel({
 
         {/* Big action buttons + Party Entry Code */}
         <div className="flex flex-col justify-between gap-4 lg:col-span-4">
-          <div className="space-y-2 border border-emeraldLux bg-bottleDark px-4 py-3">
-            <div className="flex items-center justify-between">
+          <div className="space-y-3 border border-emeraldLux bg-bottleDark px-4 py-3">
+            <div className="flex items-center justify-between gap-2">
               <div>
                 <p className="text-[11px] font-light text-white/70">Projector entry code</p>
                 <p className="font-display text-3xl tracking-[0.22em] text-white">{partyCode}</p>
@@ -373,6 +402,38 @@ export default function AdminProjectorPanel({
                 New code
               </button>
             </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  patchProjector(
+                    { centerMode: isCodeShown ? 'countdown' : 'party_code', overlay: null },
+                    isCodeShown ? 'Code hidden from projector' : 'Showing Code + QR on projector!'
+                  )
+                }
+                className={`py-2.5 text-xs font-medium transition-opacity hover:opacity-90 ${
+                  isCodeShown ? 'bg-crimson text-white' : 'bg-emeraldLux text-white'
+                }`}
+                style={{ borderRadius: '2px' }}
+              >
+                {isCodeShown ? 'Hide code on screen' : 'Show code + QR'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowQrPreview((v) => !v)}
+                className="btn-ghost py-2.5 text-xs"
+              >
+                {showQrPreview ? 'Hide QR here' : 'Preview QR'}
+              </button>
+            </div>
+
+            {showQrPreview && partyCode && partyCode !== '—' && (
+              <div className="flex justify-center border-t border-white/15 pt-3">
+                <PartyQrCode code={partyCode} size={156} />
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-2 border-t border-white/15 pt-2">
               <button
                 type="button"

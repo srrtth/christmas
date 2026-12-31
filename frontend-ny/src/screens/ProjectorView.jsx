@@ -27,16 +27,38 @@ export default function ProjectorView({ onToast }) {
   const revRef = useRef(snapshot?.rev || 0);
 
   // Preload & auto-unlock Web Audio cues (admin 1:10-1:14 @ 1x, guest 1:18-1:20 @ 0.75x)
+  // Also broadcast projector audio readiness so Admin knows not to double-play on the laptop!
   useEffect(() => {
     drinkAudio.preloadAll();
-    const unsub = drinkAudio.onStateChange((unlocked) => setSoundUnlocked(unlocked));
+    const audioCh =
+      'BroadcastChannel' in window ? new BroadcastChannel('ny_party_audio_state_v1') : null;
+    const report = (unlocked) => {
+      try {
+        audioCh?.postMessage({ type: 'PROJECTOR_AUDIO', unlocked });
+      } catch {}
+    };
+    const onMsg = (ev) => {
+      if (ev?.data?.type === 'PING') report(drinkAudio.isUnlocked());
+    };
+    audioCh?.addEventListener('message', onMsg);
+    report(drinkAudio.isUnlocked());
+
+    const unsub = drinkAudio.onStateChange((unlocked) => {
+      setSoundUnlocked(unlocked);
+      report(unlocked);
+    });
     const unlock = () => {
-      drinkAudio.unlock().then((ok) => setSoundUnlocked(ok));
+      drinkAudio.unlock().then((ok) => {
+        setSoundUnlocked(ok);
+        report(ok);
+      });
     };
     window.addEventListener('pointerdown', unlock, { passive: true });
     window.addEventListener('keydown', unlock, { passive: true });
     return () => {
       unsub();
+      audioCh?.removeEventListener('message', onMsg);
+      audioCh?.close();
       window.removeEventListener('pointerdown', unlock);
       window.removeEventListener('keydown', unlock);
     };

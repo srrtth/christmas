@@ -4,6 +4,7 @@ import { APP_CONFIG } from '../config/appConfig';
 import { PARTY_CONTENT } from '../config/partyContent';
 import { getCachedPhoto, setCachedPhoto } from '../utils/photoCache';
 import FestiveEffects from './FestiveEffects';
+import PartyQrCode from './PartyQrCode';
 
 function pad(n) {
   return String(Math.max(0, Math.floor(n))).padStart(2, '0');
@@ -421,6 +422,28 @@ export default function ProjectorStage({
           {activeYt.title && (
             <p className="text-center text-sm font-light text-white/80">{activeYt.title}</p>
           )}
+        </div>
+      );
+    }
+
+    if (proj.centerMode === 'party_code' && snapshot?.partyCode) {
+      return (
+        <div className="lux-light flex w-full max-w-xl flex-col items-center gap-5 border-t-4 border-emeraldLux px-8 py-8 text-center">
+          <p className="text-xs font-medium tracking-widest text-emeraldLux">
+            Scan to enter the party
+          </p>
+          <div className="border-2 border-bottle/20 bg-softWhite p-3">
+            <PartyQrCode code={snapshot.partyCode} size={preview ? 120 : 280} />
+          </div>
+          <div>
+            <p className="text-xs font-light text-bottle/70">Or open the app &amp; enter code</p>
+            <div className="mt-1 font-display text-5xl tracking-[0.28em] text-bottle md:text-7xl">
+              {snapshot.partyCode}
+            </div>
+          </div>
+          <p className="text-xs font-light text-bottle/65">
+            Ask for drinks &amp; request songs live from your phone
+          </p>
         </div>
       );
     }

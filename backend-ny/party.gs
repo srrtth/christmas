@@ -8,7 +8,7 @@ var PartyNight = (function () {
   var MAX_MUSIC_PER_HOUR = 3;
   var MUSIC_WINDOW_MS = 60 * 60 * 1000;
   var STOP_OVERLAY_DURATION_MS = 4000;
-  var GUEST_DRINK_OVERLAY_MS = 5000;
+  var GUEST_DRINK_OVERLAY_MS = 2700; // Matches 1.997s clip played at 0.75x (~2.66s)
   var DRINK_REQUEST_COOLDOWN_MS = 20000;
   var VALID_DRINK_REQ_STATUS = { pending: true, served: true, dismissed: true };
   var VALID_STATUS = { upcoming: true, live: true, done: true };
@@ -20,6 +20,7 @@ var PartyNight = (function () {
     welcome_image: true,
     music: true,
     youtube: true,
+    party_code: true,
     blank: true,
   };
   var VALID_FW = { off: true, subtle: true, rich: true, barrage: true };
