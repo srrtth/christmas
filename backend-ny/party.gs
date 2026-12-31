@@ -1,19 +1,35 @@
 /**
- * Part 3: Party-night offline games (10 seeded games), 3/2/1 points overall leaderboard,
+ * Part 3: Party-night offline games (10 seeded games), 5/3/1 points overall leaderboard,
  * live projector control state (strictly PII-free), and rate-limited guest music requests.
  * Stored inside `newyear_games_db.json` under `partyNight` inside `GamesDb.withLock`.
  */
 
 var PartyNight = (function () {
+  var POINTS_FIRST = 5;
+  var POINTS_SECOND = 3;
+  var POINTS_THIRD = 1;
   var MAX_MUSIC_PER_HOUR = 3;
   var MUSIC_WINDOW_MS = 60 * 60 * 1000;
   var STOP_OVERLAY_DURATION_MS = 4000;
   var GUEST_DRINK_OVERLAY_MS = 3000; // Matches 3.0s clip (1:18-1:21) at 1.0x speed
+  var INTRO_DURATION_MS = 2800;
+  var CELEBRATE_DURATION_MS = 10000;
   var DRINK_REQUEST_COOLDOWN_MS = 20000;
   var MAX_DRINK_REQUESTS_PER_USER = 5;
   var DRINK_LIMIT_MESSAGE = 'Sarath (The god), says: Adichath mathi myre';
   var VALID_DRINK_REQ_STATUS = { pending: true, served: true, dismissed: true };
-  var VALID_STATUS = { upcoming: true, live: true, done: true };
+  var VALID_STATUS = { upcoming: true, live: true, done: true, skipped: true };
+  var VALID_GAME_TYPES = {
+    standard: true,
+    online: true,
+    knockout: true,
+    stopwatch: true,
+    memory: true,
+    groups8: true,
+    blindfold_photo: true,
+  };
+  var BEST_OUTFIT_PROMPT =
+    'These photos are numbered entries in a party outfit contest. Judge only the clothes and styling, not faces or bodies. Consider creativity, coordination and party spirit. Give 1st, 2nd and 3rd by number, with one kind sentence for each.';
   var VALID_CENTER = {
     countdown: true,
     game: true,
@@ -30,39 +46,218 @@ var PartyNight = (function () {
   var VALID_MUSIC_STATUS = { queued: true, playing: true, played: true, dismissed: true };
 
   function seedGames() {
-    var list = [
+    return [
       {
         id: 'g1',
         order: 1,
         name: 'Road to the Party',
-        rules: 'Online endless runner. Top 3 saved scores earn 3, 2 and 1 points.',
+        type: 'online',
+        rules: 'Swipe left/right to dodge police, swipe up to jump potholes, grab bottles! 1 practice + 3 scored tries. Best try counts. Top 3 earn 5, 3 and 1 points.',
+        steps: [
+          'Swipe left or right to change lanes. Swipe up to jump over potholes.',
+          'Dodge police barricades — hitting one ends the try.',
+          'Collect bottles for points. One practice run, then 3 scored tries.',
+          'Your best try counts! Top 3 earn 5, 3 and 1 points.',
+        ],
         timerSeconds: 0,
         status: 'upcoming',
         currentPlayers: [],
         linkedOnlineGame: 'road_to_party',
+        meta: {},
+        state: null,
         results: { first: null, second: null, third: null, updatedAtIso: null },
       },
-    ];
-    for (var i = 2; i <= 10; i++) {
-      list.push({
-        id: 'g' + i,
-        order: i,
-        name: 'Game ' + i,
-        rules: 'Rules announced live by the host.',
-        timerSeconds: 180,
+      {
+        id: 'g2',
+        order: 2,
+        name: 'Arm wrestling: Men',
+        type: 'knockout',
+        rules: 'Men compete one-on-one. Loser is knocked out. Semi-final losers play for 3rd. Final decides 1st and 2nd.',
+        steps: [
+          'Men compete one-on-one in random knockout matches.',
+          'Winner advances to the next round. Loser is knocked out.',
+          'Semi-final losers play the playoff for 3rd place.',
+          'Finalists battle for 1st (5 pts) and 2nd (3 pts)!',
+        ],
+        timerSeconds: 0,
         status: 'upcoming',
         currentPlayers: [],
         linkedOnlineGame: null,
+        meta: { category: 'Men' },
+        state: null,
         results: { first: null, second: null, third: null, updatedAtIso: null },
-      });
-    }
-    return list;
+      },
+      {
+        id: 'g3',
+        order: 3,
+        name: 'Arm wrestling: Women',
+        type: 'knockout',
+        rules: 'Women compete one-on-one. Loser is knocked out. Semi-final losers play for 3rd. Final decides 1st and 2nd.',
+        steps: [
+          'Women compete one-on-one in random knockout matches.',
+          'Winner advances to the next round. Loser is knocked out.',
+          'Semi-final losers play the playoff for 3rd place.',
+          'Finalists battle for 1st (5 pts) and 2nd (3 pts)!',
+        ],
+        timerSeconds: 0,
+        status: 'upcoming',
+        currentPlayers: [],
+        linkedOnlineGame: null,
+        meta: { category: 'Women' },
+        state: null,
+        results: { first: null, second: null, third: null, updatedAtIso: null },
+      },
+      {
+        id: 'g4',
+        order: 4,
+        name: 'Balloon Addi',
+        type: 'stopwatch',
+        rules: 'Blindfold on. Find the balloon and burst it with your hands. You may use the chair. Fastest time wins!',
+        steps: [
+          'Put the blindfold on. The balloon moves up and down on a thread.',
+          'Use only your hands to find and burst it. Chair is optional.',
+          'If using the chair, two helpers stand beside you for safety.',
+          '90 seconds max — fastest burst wins! (No burst = no time.)',
+        ],
+        timerSeconds: 90,
+        status: 'upcoming',
+        currentPlayers: [],
+        linkedOnlineGame: null,
+        meta: { maxSeconds: 90 },
+        state: null,
+        results: { first: null, second: null, third: null, updatedAtIso: null },
+      },
+      {
+        id: 'g5',
+        order: 5,
+        name: 'Talayana Adi',
+        type: 'knockout',
+        rules: 'One leg only! Use your pillow to knock your rival off balance. Both feet down and you’re out.',
+        steps: [
+          'Stand on one leg inside the floor circle holding a pillow.',
+          'Use your pillow to knock your rival off balance.',
+          'First player to put both feet down is knocked out.',
+          'Knockout bracket decides 1st (5), 2nd (3) and 3rd (1)!',
+        ],
+        timerSeconds: 0,
+        status: 'upcoming',
+        currentPlayers: [],
+        linkedOnlineGame: null,
+        meta: {},
+        state: null,
+        results: { first: null, second: null, third: null, updatedAtIso: null },
+      },
+      {
+        id: 'g6',
+        order: 6,
+        name: 'Memory game',
+        type: 'memory',
+        rules: 'Call two cards. Match them for 2 points. Remember what you see!',
+        steps: [
+          'Players split at random into 3 or 4 even groups.',
+          '26 cards (13 pairs), numbered 1–26. Call two card numbers!',
+          'Match a pair for +2 pts and go again. Miss passes the turn.',
+          'Top 2 per group play the fresh Final board for 1st, 2nd and 3rd!',
+        ],
+        timerSeconds: 0,
+        status: 'upcoming',
+        currentPlayers: [],
+        linkedOnlineGame: null,
+        meta: {},
+        state: null,
+        results: { first: null, second: null, third: null, updatedAtIso: null },
+      },
+      {
+        id: 'g7',
+        order: 7,
+        name: 'Party Cars: Limited Space',
+        type: 'groups8',
+        rules: 'Play at play.gamingcouch.com with phones as controllers (up to 8 at a time). Top 2 per group reach the final.',
+        steps: [
+          'Open play.gamingcouch.com on your phone as a controller.',
+          'Up to 8 players race together per round.',
+          'Top 2 in each group advance to the Final.',
+          'Final decides 1st (5 pts), 2nd (3 pts) and 3rd (1 pt)!',
+        ],
+        timerSeconds: 0,
+        status: 'upcoming',
+        currentPlayers: [],
+        linkedOnlineGame: null,
+        meta: { externalUrl: 'https://play.gamingcouch.com' },
+        state: null,
+        results: { first: null, second: null, third: null, updatedAtIso: null },
+      },
+      {
+        id: 'g8',
+        order: 8,
+        name: 'Chowboys: The Ring',
+        type: 'groups8',
+        rules: 'Play at play.gamingcouch.com with phones as controllers (up to 8 at a time). Top 2 per group reach the final.',
+        steps: [
+          'Open play.gamingcouch.com on your phone as a controller.',
+          'Up to 8 players battle together per round.',
+          'Top 2 in each group advance to the Final.',
+          'Final decides 1st (5 pts), 2nd (3 pts) and 3rd (1 pt)!',
+        ],
+        timerSeconds: 0,
+        status: 'upcoming',
+        currentPlayers: [],
+        linkedOnlineGame: null,
+        meta: { externalUrl: 'https://play.gamingcouch.com' },
+        state: null,
+        results: { first: null, second: null, third: null, updatedAtIso: null },
+      },
+      {
+        id: 'g9',
+        order: 9,
+        name: 'Best outfit',
+        type: 'standard',
+        rules: 'Optional contest! Numbered full-length photos in the same spot and light. AI judges clothes and styling once — final result!',
+        steps: [
+          'Opt in if you want to enter — numbered photo in the same spot and light.',
+          'Judged solely on clothes, creativity, coordination and party spirit.',
+          'One AI run decides 1st (5 pts), 2nd (3 pts) and 3rd (1 pt)!',
+          'All photos and the chat are deleted right afterwards.',
+        ],
+        timerSeconds: 0,
+        status: 'upcoming',
+        currentPlayers: [],
+        linkedOnlineGame: null,
+        meta: { prompt: BEST_OUTFIT_PROMPT },
+        state: null,
+        results: { first: null, second: null, third: null, updatedAtIso: null },
+      },
+      {
+        id: 'g10',
+        order: 10,
+        name: 'Blindfold photo game',
+        type: 'blindfold_photo',
+        rules: 'Blindfolded photographer takes 3 photos in the hall. Anyone in a photo is out and shoots next! Last player left wins.',
+        steps: [
+          'First photographer is picked at random, blindfolded, with a helper.',
+          'Stand in one spot, turn, and take 3 photos across the hall.',
+          'Anyone caught in a photo is OUT (and becomes the next photographer).',
+          'Last player left wins 1st (5), previous out 2nd (3), before that 3rd (1)!',
+        ],
+        timerSeconds: 0,
+        status: 'upcoming',
+        currentPlayers: [],
+        linkedOnlineGame: null,
+        meta: {},
+        state: null,
+        results: { first: null, second: null, third: null, updatedAtIso: null },
+      },
+    ];
   }
 
   function defaultProjector() {
     return {
       centerMode: 'countdown',
       activeGameId: null,
+      activeStepIndex: null,
+      introAtMs: null,
+      celebrateGameId: null,
+      celebrateAtMs: null,
       activeMessage: { title: '', body: '', imageUrl: '' },
       activeYoutube: { videoId: '', url: '', title: '' },
       activeAnnouncementId: null,
@@ -109,14 +304,38 @@ var PartyNight = (function () {
     };
   }
 
+  function sanitizeSteps(steps) {
+    if (!Array.isArray(steps)) return [];
+    var out = [];
+    for (var i = 0; i < steps.length && out.length < 8; i++) {
+      var s = String(steps[i] || '').trim().slice(0, 220);
+      if (s) out.push(s);
+    }
+    return out;
+  }
+
+  function sanitizeGameState(state) {
+    if (!state || typeof state !== 'object' || Array.isArray(state)) return null;
+    try {
+      var json = JSON.stringify(state);
+      if (json.length > 24000) return null;
+      return JSON.parse(json);
+    } catch (e) {
+      return null;
+    }
+  }
+
   function normalizeGame(raw, fallbackOrder) {
     var g = raw && typeof raw === 'object' ? raw : {};
     var res = g.results && typeof g.results === 'object' ? g.results : {};
+    var fallbackType = g.linkedOnlineGame === 'road_to_party' ? 'online' : 'standard';
     return {
       id: String(g.id || 'g' + fallbackOrder),
       order: typeof g.order === 'number' && isFinite(g.order) ? Math.max(1, Math.round(g.order)) : fallbackOrder,
       name: String(g.name || 'Game ' + fallbackOrder).trim().slice(0, 80) || 'Game ' + fallbackOrder,
+      type: VALID_GAME_TYPES[g.type] ? g.type : fallbackType,
       rules: String(g.rules || '').trim().slice(0, 600),
+      steps: sanitizeSteps(g.steps),
       timerSeconds:
         typeof g.timerSeconds === 'number' && isFinite(g.timerSeconds)
           ? Math.max(0, Math.min(3600, Math.round(g.timerSeconds)))
@@ -126,6 +345,8 @@ var PartyNight = (function () {
         ? g.currentPlayers.map(function (id) { return String(id); }).slice(0, 40)
         : [],
       linkedOnlineGame: g.linkedOnlineGame ? String(g.linkedOnlineGame) : null,
+      meta: g.meta && typeof g.meta === 'object' && !Array.isArray(g.meta) ? sanitizeGameState(g.meta) || {} : {},
+      state: sanitizeGameState(g.state),
       results: {
         first: res.first ? String(res.first) : null,
         second: res.second ? String(res.second) : null,
@@ -164,6 +385,13 @@ var PartyNight = (function () {
       projector: {
         centerMode: VALID_CENTER[p.centerMode] ? p.centerMode : dp.centerMode,
         activeGameId: p.activeGameId ? String(p.activeGameId) : null,
+        activeStepIndex:
+          typeof p.activeStepIndex === 'number' && isFinite(p.activeStepIndex) && p.activeStepIndex >= 0
+            ? Math.min(7, Math.floor(p.activeStepIndex))
+            : null,
+        introAtMs: typeof p.introAtMs === 'number' ? p.introAtMs : null,
+        celebrateGameId: p.celebrateGameId ? String(p.celebrateGameId) : null,
+        celebrateAtMs: typeof p.celebrateAtMs === 'number' ? p.celebrateAtMs : null,
         activeMessage: {
           title: String(msg.title || '').slice(0, 120),
           body: String(msg.body || '').slice(0, 500),
@@ -303,9 +531,9 @@ var PartyNight = (function () {
     for (var i = 0; i < pn.games.length; i++) {
       var g = pn.games[i];
       var r = g.results || {};
-      if (r.first) award(r.first, g, 1, 3);
-      if (r.second) award(r.second, g, 2, 2);
-      if (r.third) award(r.third, g, 3, 1);
+      if (r.first) award(r.first, g, 1, POINTS_FIRST);
+      if (r.second) award(r.second, g, 2, POINTS_SECOND);
+      if (r.third) award(r.third, g, 3, POINTS_THIRD);
     }
 
     var rows = [];
@@ -481,14 +709,44 @@ var PartyNight = (function () {
       playerNameMap[publicPlayers[pIdx].userId] = publicPlayers[pIdx];
     }
 
+    var celebrateGame = null;
+    if (proj.celebrateGameId) {
+      for (var cg = 0; cg < pn.games.length; cg++) {
+        if (pn.games[cg].id === proj.celebrateGameId) {
+          var rawCg = pn.games[cg];
+          celebrateGame = {
+            id: rawCg.id,
+            order: rawCg.order,
+            name: rawCg.name,
+            results: {
+              first: rawCg.results.first && playerNameMap[rawCg.results.first]
+                ? playerNameMap[rawCg.results.first].username
+                : null,
+              second: rawCg.results.second && playerNameMap[rawCg.results.second]
+                ? playerNameMap[rawCg.results.second].username
+                : null,
+              third: rawCg.results.third && playerNameMap[rawCg.results.third]
+                ? playerNameMap[rawCg.results.third].username
+                : null,
+            },
+          };
+          break;
+        }
+      }
+    }
+
     var activeGamePublic = activeGame
       ? {
           id: activeGame.id,
           order: activeGame.order,
           name: activeGame.name,
+          type: activeGame.type || 'standard',
           rules: activeGame.rules,
+          steps: activeGame.steps || [],
           timerSeconds: activeGame.timerSeconds,
           status: activeGame.status,
+          meta: activeGame.meta || {},
+          state: activeGame.state || null,
           currentPlayers: (activeGame.currentPlayers || [])
             .map(function (uid) {
               return playerNameMap[uid] || null;
@@ -532,6 +790,7 @@ var PartyNight = (function () {
       players: publicPlayers,
       leaderboard: overallLb,
       activeGame: activeGamePublic,
+      celebrateGame: celebrateGame,
       activeAnnouncement: activeAnnouncement,
       activeMusic: activeMusic,
       musicQueue: sanitizeMusicRequests(pn.musicRequests).slice(0, 12),
@@ -589,19 +848,29 @@ var PartyNight = (function () {
   }
 
   return {
+    POINTS_FIRST: POINTS_FIRST,
+    POINTS_SECOND: POINTS_SECOND,
+    POINTS_THIRD: POINTS_THIRD,
     MAX_MUSIC_PER_HOUR: MAX_MUSIC_PER_HOUR,
     MUSIC_WINDOW_MS: MUSIC_WINDOW_MS,
     STOP_OVERLAY_DURATION_MS: STOP_OVERLAY_DURATION_MS,
     GUEST_DRINK_OVERLAY_MS: GUEST_DRINK_OVERLAY_MS,
+    INTRO_DURATION_MS: INTRO_DURATION_MS,
+    CELEBRATE_DURATION_MS: CELEBRATE_DURATION_MS,
     DRINK_REQUEST_COOLDOWN_MS: DRINK_REQUEST_COOLDOWN_MS,
     MAX_DRINK_REQUESTS_PER_USER: MAX_DRINK_REQUESTS_PER_USER,
     DRINK_LIMIT_MESSAGE: DRINK_LIMIT_MESSAGE,
     VALID_STATUS: VALID_STATUS,
+    VALID_GAME_TYPES: VALID_GAME_TYPES,
+    BEST_OUTFIT_PROMPT: BEST_OUTFIT_PROMPT,
     VALID_CENTER: VALID_CENTER,
     VALID_FW: VALID_FW,
     VALID_TEXT_SIZE: VALID_TEXT_SIZE,
     VALID_MUSIC_STATUS: VALID_MUSIC_STATUS,
     VALID_DRINK_REQ_STATUS: VALID_DRINK_REQ_STATUS,
+    seedGames: seedGames,
+    sanitizeSteps: sanitizeSteps,
+    sanitizeGameState: sanitizeGameState,
     generatePartyCode: generatePartyCode,
     ensurePersistedPartyCode: ensurePersistedPartyCode,
     defaultPartyNight: defaultPartyNight,
@@ -742,8 +1011,14 @@ function handleAdminUpdatePartyGame(token, payload) {
     if (typeof payload.name === 'string' && payload.name.trim()) {
       target.name = cleanText(payload.name, 80);
     }
+    if (payload.type && PartyNight.VALID_GAME_TYPES[payload.type]) {
+      target.type = payload.type;
+    }
     if (typeof payload.rules === 'string') {
       target.rules = String(payload.rules).trim().slice(0, 600);
+    }
+    if (Array.isArray(payload.steps)) {
+      target.steps = PartyNight.sanitizeSteps(payload.steps);
     }
     if (typeof payload.order === 'number' && isFinite(payload.order)) {
       target.order = Math.max(1, Math.min(99, Math.round(payload.order)));
@@ -753,6 +1028,12 @@ function handleAdminUpdatePartyGame(token, payload) {
     }
     if (payload.status && PartyNight.VALID_STATUS[payload.status]) {
       target.status = payload.status;
+    }
+    if (payload.meta && typeof payload.meta === 'object' && !Array.isArray(payload.meta)) {
+      target.meta = PartyNight.sanitizeGameState(payload.meta) || {};
+    }
+    if (payload.state !== undefined) {
+      target.state = payload.state === null ? null : PartyNight.sanitizeGameState(payload.state);
     }
     if (Array.isArray(payload.currentPlayers)) {
       var seen = {};
@@ -858,6 +1139,25 @@ function handleAdminUpdateProjectorState(token, payload) {
     if (patch.activeGameId !== undefined) {
       proj.activeGameId = patch.activeGameId ? String(patch.activeGameId) : null;
     }
+    if (patch.activeStepIndex !== undefined) {
+      proj.activeStepIndex =
+        typeof patch.activeStepIndex === 'number' && isFinite(patch.activeStepIndex) && patch.activeStepIndex >= 0
+          ? Math.min(7, Math.floor(patch.activeStepIndex))
+          : null;
+    }
+    if (patch.triggerIntro) {
+      proj.introAtMs = nowMs;
+    } else if (patch.clearIntro) {
+      proj.introAtMs = null;
+    }
+    if (patch.celebrateGameId !== undefined) {
+      proj.celebrateGameId = patch.celebrateGameId ? String(patch.celebrateGameId) : null;
+      proj.celebrateAtMs = patch.celebrateGameId ? nowMs : null;
+    }
+    if (patch.clearCelebration) {
+      proj.celebrateGameId = null;
+      proj.celebrateAtMs = null;
+    }
     if (patch.activeAnnouncementId !== undefined) {
       proj.activeAnnouncementId = patch.activeAnnouncementId ? String(patch.activeAnnouncementId) : null;
     }
@@ -955,6 +1255,44 @@ function handleAdminUpdateProjectorState(token, payload) {
     PartyNight.bumpRev(pn);
     return {
       projector: proj,
+      snapshot: PartyNight.buildProjectorSnapshot(mainDb, gdb, null),
+    };
+  });
+}
+
+function handleAdminLoadPlannerLineup(token) {
+  var mainDb = Db.readCached();
+  Auth.requireAdminSession(mainDb, token);
+  return GamesDb.withLock(function (gdb) {
+    var pn = PartyNight.ensure(gdb);
+    var seeded = PartyNight.seedGames();
+    var existingById = {};
+    for (var i = 0; i < pn.games.length; i++) {
+      existingById[pn.games[i].id] = pn.games[i];
+    }
+    pn.games = seeded.map(function (tpl) {
+      var prev = existingById[tpl.id];
+      if (!prev) return tpl;
+      return {
+        id: tpl.id,
+        order: tpl.order,
+        name: tpl.name,
+        type: tpl.type,
+        rules: tpl.rules,
+        steps: tpl.steps,
+        timerSeconds: tpl.timerSeconds,
+        status: prev.results && (prev.results.first || prev.results.second || prev.results.third) ? 'done' : prev.status || 'upcoming',
+        currentPlayers: prev.currentPlayers || [],
+        linkedOnlineGame: tpl.linkedOnlineGame,
+        meta: tpl.meta || {},
+        state: prev.type === tpl.type ? prev.state || null : null,
+        results: prev.results || tpl.results,
+      };
+    });
+    PartyNight.bumpRev(pn);
+    return {
+      games: pn.games,
+      overallLeaderboard: PartyNight.computeOverallLeaderboard(mainDb, gdb),
       snapshot: PartyNight.buildProjectorSnapshot(mainDb, gdb, null),
     };
   });

@@ -1360,7 +1360,7 @@ test('20. Brevo provider adapter sends v3 SMTP API payload and handles HTTP 429 
   assert.equal(throttled.data.status, 'pending');
 });
 
-test('21. Part 3: 10-game rehearsal, Game 1 suggestion, 3/2/1 sum, and standard tie ranking (1,1,3)', () => {
+test('21. Part 3: 10-game rehearsal, Game 1 suggestion, 5/3/1 sum, and standard tie ranking (1,1,3)', () => {
   const h = createNyHarness();
   const a = registerCompleteGuest(h, { username: 'alpha', phone: '9800000001', email: 'alpha@example.com', pin: '2027' });
   const b = registerCompleteGuest(h, { username: 'bravo', phone: '9800000002', email: 'bravo@example.com', pin: '2027' });
@@ -1387,7 +1387,7 @@ test('21. Part 3: 10-game rehearsal, Game 1 suggestion, 3/2/1 sum, and standard 
   assert.equal(party.data.game1Suggestion.second.username, 'bravo');
   assert.equal(party.data.game1Suggestion.third.username, 'charlie');
 
-  // Rehearse all 10 games (G1: alpha=3, bravo=2, charlie=1; G2: bravo=3, alpha=2, delta=1 -> alpha & bravo tied at 5 -> rank 1, 1, 3, 3!)
+  // Rehearse all 10 games (G1: alpha=5, bravo=3, charlie=1; G2: bravo=5, alpha=3, delta=1 -> alpha & bravo tied at 8 -> rank 1, 1, 3, 3!)
   assert.equal(
     h.call('admin.saveGameResult', { gameId: 'g1', first: a.state.me.id, second: b.state.me.id, third: c.state.me.id }, adminToken).ok,
     true
@@ -1400,8 +1400,8 @@ test('21. Part 3: 10-game rehearsal, Game 1 suggestion, 3/2/1 sum, and standard 
   assert.equal(res2.ok, true);
 
   const lb = res2.data.overallLeaderboard;
-  assert.equal(lb[0].points, 5);
-  assert.equal(lb[1].points, 5);
+  assert.equal(lb[0].points, 8);
+  assert.equal(lb[1].points, 8);
   assert.equal(lb[0].rank, 1);
   assert.equal(lb[1].rank, 1);
   assert.equal(lb[2].points, 1);
@@ -1418,14 +1418,14 @@ test('21. Part 3: 10-game rehearsal, Game 1 suggestion, 3/2/1 sum, and standard 
     assert.equal(r.ok, true);
   }
   const finalParty = h.call('admin.getPartyState', {}, adminToken).data.overallLeaderboard;
-  // c: 1 + 8*3 = 25, a: 3 + 2 + 8*1 = 13, d: 1 + 8*2 = 17, b: 2 + 3 = 5
+  // c: 1 + 8*5 = 41, d: 1 + 8*3 = 25, a: 5 + 3 + 8*1 = 16, b: 3 + 5 = 8
   const byName = Object.fromEntries(finalParty.map((r) => [r.username, r.points]));
-  assert.deepEqual(byName, { charlie: 25, delta: 17, alpha: 13, bravo: 5 });
+  assert.deepEqual(byName, { charlie: 41, delta: 25, alpha: 16, bravo: 8 });
 
   // Export CSV works
   const exp = h.call('admin.exportPartyResults', { format: 'csv' }, adminToken);
   assert.equal(exp.ok, true);
-  assert.match(exp.data.content, /OVERALL,1,charlie,25/);
+  assert.match(exp.data.content, /OVERALL,1,charlie,41/);
   assert.match(exp.data.content, /GAME,1,Road to the Party/);
 });
 
@@ -1440,9 +1440,9 @@ test('22. Part 3: edit and undo game result never double-counts points', () => {
   h.call('admin.saveGameResult', { gameId: 'g2', first: b.state.me.id, second: a.state.me.id }, adminToken);
   const afterEdit = h.call('admin.saveGameResult', { gameId: 'g2', first: b.state.me.id, second: a.state.me.id }, adminToken).data.overallLeaderboard;
   assert.equal(afterEdit[0].username, 'editb');
-  assert.equal(afterEdit[0].points, 3);
+  assert.equal(afterEdit[0].points, 5);
   assert.equal(afterEdit[1].username, 'edita');
-  assert.equal(afterEdit[1].points, 2);
+  assert.equal(afterEdit[1].points, 3);
 
   // Duplicate winner in same game rejected
   const dup = h.call('admin.saveGameResult', { gameId: 'g2', first: a.state.me.id, second: a.state.me.id }, adminToken);
@@ -1615,6 +1615,200 @@ test('27. Guest drink request hard cap at 5 per user with exact Sarath message',
   const vc = h.call('party.verifyCode', { code }, u.token);
   assert.equal(vc.data.drinkQuota.limitReached, true);
   assert.equal(vc.data.drinkQuota.remaining, 0);
+});
+
+test('28. NYE 2027 planner lineup preserves saved results, supports skipped status, steps, intro & celebration', () => {
+  const h = createNyHarness();
+  const a = registerCompleteGuest(h, { username: 'plana', phone: '9800000061', email: 'plana@example.com', pin: '2027' });
+  const b = registerCompleteGuest(h, { username: 'planb', phone: '9800000062', email: 'planb@example.com', pin: '2027' });
+  const adminToken = h.call('admin.login', { username: ADMIN_USER, password: ADMIN_PASS }).data.token;
+
+  // Save a result on g1 before loading planner lineup
+  h.call('admin.saveGameResult', { gameId: 'g1', first: a.state.me.id, second: b.state.me.id }, adminToken);
+
+  // Load planner lineup -> populates all 10 games, preserves g1 results!
+  const loaded = h.call('admin.loadPlannerLineup', {}, adminToken);
+  assert.equal(loaded.ok, true);
+  const names = loaded.data.games.map((g) => g.name);
+  assert.deepEqual(names, [
+    'Road to the Party',
+    'Arm wrestling: Men',
+    'Arm wrestling: Women',
+    'Balloon Addi',
+    'Talayana Adi',
+    'Memory game',
+    'Party Cars: Limited Space',
+    'Chowboys: The Ring',
+    'Best outfit',
+    'Blindfold photo game',
+  ]);
+  assert.equal(loaded.data.games[0].results.first, a.state.me.id);
+  assert.equal(loaded.data.games[0].status, 'done');
+  assert.equal(loaded.data.games[3].timerSeconds, 90);
+  assert.match(loaded.data.games[8].meta.prompt, /Judge only the clothes and styling/);
+
+  // Mark unused game skipped
+  const skip = h.call('admin.updatePartyGame', { gameId: 'g9', status: 'skipped' }, adminToken);
+  assert.equal(skip.ok, true);
+  assert.equal(skip.data.game.status, 'skipped');
+
+  // Show game with intro + step 2 + celebrateGame
+  const p1 = h.call(
+    'admin.updateProjectorState',
+    { centerMode: 'game', activeGameId: 'g1', activeStepIndex: 1, triggerIntro: true, celebrateGameId: 'g1' },
+    adminToken
+  );
+  assert.equal(p1.ok, true);
+  assert.equal(p1.data.projector.activeStepIndex, 1);
+  assert.ok(p1.data.projector.introAtMs > 0);
+  assert.equal(p1.data.snapshot.celebrateGame.results.first, 'plana');
+  assert.equal(p1.data.snapshot.celebrateGame.results.second, 'planb');
+
+  // Strictly PII-free snapshot
+  const raw = JSON.stringify(p1.data.snapshot);
+  assert.equal(raw.includes('9800000061'), false);
+  assert.equal(raw.includes('plana@example.com'), false);
+});
+
+test('29. Live party game engines invariants (knockout, stopwatch, memory, groups8, blindfold)', async () => {
+  const eng = await import('../frontend-ny/src/utils/partyGameEngines.js');
+
+  // Deterministic RNG helper
+  let seed = 42;
+  const rng = () => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return seed / 4294967296;
+  };
+
+  // --- KNOCKOUT: 5 players (odd -> bye -> 3 players -> loser=3rd + Final!) ---
+  let ko = eng.createKnockoutState(['p1', 'p2', 'p3', 'p4', 'p5'], rng);
+  assert.equal(ko.rounds[0].matches.filter((m) => m.bye).length, 1);
+  assert.equal(ko.rounds[0].matches.filter((m) => !m.bye).length, 2);
+  // Pick invalid winner -> no-op
+  const unchanged = eng.pickKnockoutWinner(ko, ko.rounds[0].matches[0].id, 'FAKE', rng);
+  assert.equal(unchanged.rounds[0].matches[0].winner, null);
+  // Finish round 1
+  for (const m of ko.rounds[0].matches) {
+    if (!m.bye) ko = eng.pickKnockoutWinner(ko, m.id, m.p1, rng);
+  }
+  assert.equal(ko.rounds.length, 2); // 3 players remain -> 1 match + 1 bye
+  const sfMatch = ko.rounds[1].matches.find((m) => !m.bye);
+  ko = eng.pickKnockoutWinner(ko, sfMatch.id, sfMatch.p1, rng);
+  assert.equal(ko.places.third, sfMatch.p2); // loser of 3-player semi takes 3rd
+  const finalM = ko.rounds[2].matches[0];
+  ko = eng.pickKnockoutWinner(ko, finalM.id, finalM.p1, rng);
+  assert.equal(ko.phase, 'done');
+  assert.equal(ko.places.first, finalM.p1);
+  assert.equal(ko.places.second, finalM.p2);
+  assert.equal(new Set([ko.places.first, ko.places.second, ko.places.third]).size, 3);
+  // Undo restores Final unresolved
+  const undone = eng.undoKnockoutMove(ko);
+  assert.equal(undone.phase, 'bracket');
+  assert.equal(undone.places.first, null);
+
+  // --- KNOCKOUT: 4 players (classic semis -> Final + 3rd-place playoff!) ---
+  let ko4 = eng.createKnockoutState(['a', 'b', 'c', 'd'], rng);
+  assert.equal(ko4.rounds[0].name, 'Semi-finals');
+  ko4 = eng.pickKnockoutWinner(ko4, ko4.rounds[0].matches[0].id, ko4.rounds[0].matches[0].p1, rng);
+  ko4 = eng.pickKnockoutWinner(ko4, ko4.rounds[0].matches[1].id, ko4.rounds[0].matches[1].p1, rng);
+  assert.ok(ko4.thirdPlaceMatch);
+  ko4 = eng.pickKnockoutWinner(ko4, ko4.rounds[1].matches[0].id, ko4.rounds[1].matches[0].p1, rng);
+  assert.equal(ko4.phase, 'bracket'); // Waiting on 3rd place match!
+  ko4 = eng.pickKnockoutWinner(ko4, ko4.thirdPlaceMatch.id, ko4.thirdPlaceMatch.p2, rng);
+  assert.equal(ko4.phase, 'done');
+  assert.equal(ko4.places.third, ko4.thirdPlaceMatch.p2);
+
+  // --- BALLOON ADDI STOPWATCH ---
+  let sw = eng.createStopwatchState(90);
+  sw = eng.startBalloonTurn(sw, 'u1', 1000);
+  sw = eng.stopBalloonTurn(sw, 13450); // 12.45s
+  sw = eng.startBalloonTurn(sw, 'u2', 20000);
+  sw = eng.stopBalloonTurn(sw, 32450); // 12.45s (tie!)
+  sw = eng.startBalloonTurn(sw, 'u3', 40000);
+  sw = eng.stopBalloonTurn(sw, 45200); // 5.20s (fastest!)
+  sw = eng.startBalloonTurn(sw, 'u4', 50000);
+  sw = eng.stopBalloonTurn(sw, 145000); // 95s -> DNF!
+  const br = eng.rankBalloonEntries(sw);
+  assert.equal(br.places.first, 'u3');
+  assert.equal(br.hasTieInTop3, true);
+  assert.equal(br.ranked[1].rank, 2);
+  assert.equal(br.ranked[2].rank, 2);
+  assert.equal(br.dnf.length, 1);
+  assert.equal(br.dnf[0].userId, 'u4');
+  // Cancel active turn leaves saved entries untouched
+  sw = eng.startBalloonTurn(sw, 'u5', 150000);
+  sw = eng.cancelBalloonTurn(sw);
+  assert.equal(sw.activeTurn, null);
+  assert.equal(sw.entries.length, 4);
+  // Delete entry for redo
+  sw = eng.deleteBalloonEntry(sw, 'u3');
+  assert.equal(sw.entries.length, 3);
+
+  // --- MEMORY GAME (15->3x5, 20->4x5, 26 cards / 13 pairs, match=+2 & same turn) ---
+  const p15 = Array.from({ length: 15 }, (_, i) => 'm' + i);
+  let mem15 = eng.createMemoryState(p15, 3, eng.DEFAULT_MEMORY_SIGNS, rng);
+  assert.deepEqual(mem15.groups.map((g) => g.players.length), [5, 5, 5]);
+  assert.equal(mem15.groups[0].board.length, 26);
+  const p20 = Array.from({ length: 20 }, (_, i) => 'n' + i);
+  const mem20 = eng.createMemoryState(p20, 4, eng.DEFAULT_MEMORY_SIGNS, rng);
+  assert.deepEqual(mem20.groups.map((g) => g.players.length), [5, 5, 5, 5]);
+  // Find a matching pair & a mismatch pair on group 1 board
+  const board0 = mem15.groups[0].board;
+  const firstSign = board0[0].signId;
+  const pairIdx = board0.findIndex((c, i) => i > 0 && c.signId === firstSign);
+  const turnStartPlayer = mem15.groups[0].players[0];
+  mem15 = eng.flipMemoryCard(mem15, 0);
+  mem15 = eng.flipMemoryCard(mem15, pairIdx);
+  assert.equal(mem15.groups[0].scores[turnStartPlayer], 2);
+  assert.equal(mem15.groups[0].turnIndex, 0); // Same player goes again!
+  // Now force a mismatch (read updated immutable board!)
+  const curBoard0 = mem15.groups[0].board;
+  const m1 = curBoard0.findIndex((c) => !c.matched);
+  const m2 = curBoard0.findIndex((c, i) => i !== m1 && !c.matched && c.signId !== curBoard0[m1].signId);
+  mem15 = eng.flipMemoryCard(mem15, m1);
+  mem15 = eng.flipMemoryCard(mem15, m2);
+  assert.equal(mem15.groups[0].pendingMismatch, true);
+  mem15 = eng.resolveMemoryMismatch(mem15);
+  assert.equal(mem15.groups[0].pendingMismatch, false);
+  assert.equal(mem15.groups[0].turnIndex, 1); // Passed to next player!
+  // Start Final with top 2 per group (6 players) -> fresh 26-card board
+  const memFinal = eng.startMemoryFinal(mem15, null, rng);
+  assert.equal(memFinal.phase, 'final');
+  assert.equal(memFinal.finalGroup.players.length, 6);
+  assert.equal(memFinal.finalGroup.board.length, 26);
+
+  // --- GAMING COUCH GROUPS OF 8 ---
+  const g8Small = eng.createGroups8State(['x1', 'x2', 'x3', 'x4', 'x5', 'x6', 'x7', 'x8'], rng);
+  assert.equal(g8Small.phase, 'final');
+  const g8Big = eng.createGroups8State(Array.from({ length: 17 }, (_, i) => 'c' + i), rng);
+  assert.equal(g8Big.phase, 'groups');
+  assert.ok(g8Big.groups.every((g) => g.players.length <= 8));
+  assert.equal(g8Big.groups.length, 3);
+
+  // --- BLINDFOLD PHOTO GAME ---
+  let bf = eng.createBlindfoldPhotoState(['b1', 'b2', 'b3', 'b4'], rng);
+  const firstPhotog = bf.firstPhotographer;
+  assert.equal(bf.inHall.includes(firstPhotog), false);
+  // 0 caught -> repeat round, first photog still NOT in hall
+  bf = eng.resolveBlindfoldRound(bf, [], rng);
+  assert.equal(bf.round, 1);
+  assert.equal(bf.inHall.includes(firstPhotog), false);
+  // Catch 1 player -> first photographer automatically joins hall!
+  const target1 = bf.inHall[0];
+  bf = eng.resolveBlindfoldRound(bf, [target1], rng);
+  assert.equal(bf.round, 2);
+  assert.equal(bf.currentPhotographer, target1);
+  assert.equal(bf.inHall.includes(firstPhotog), true);
+  // Catch 2 at once -> game ends with 1 winner + exact 2nd/3rd order
+  const twoOut = bf.inHall.slice(0, 2);
+  bf = eng.resolveBlindfoldRound(bf, twoOut, rng);
+  assert.equal(bf.phase, 'done');
+  assert.ok(bf.places.first && bf.places.second && bf.places.third);
+  assert.equal(new Set([bf.places.first, bf.places.second, bf.places.third]).size, 3);
+  // Undo restores Round 2 playing state
+  const bfUndo = eng.undoBlindfoldRound(bf);
+  assert.equal(bfUndo.phase, 'playing');
+  assert.equal(bfUndo.round, 2);
 });
 
 

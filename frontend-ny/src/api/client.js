@@ -27,6 +27,7 @@ const IDEMPOTENT_ACTIONS = new Set([
   'admin.getPartyState',
   'admin.getProjectorSnapshot',
   'admin.updatePartyGame',
+  'admin.loadPlannerLineup',
   'admin.saveGameResult',
   'admin.updateProjectorState',
   'admin.updateMusicRequest',

@@ -143,7 +143,7 @@ export default function AdminOverallLeaderboard({
       {/* Header + Export */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-xs font-light text-white/70">3 pts · 2 pts · 1 pt per game · standard ranking (1, 1, 3)</p>
+          <p className="text-xs font-light text-white/70">5 pts · 3 pts · 1 pt per game · standard ranking (1, 1, 3)</p>
           <h2 className="font-display text-3xl font-normal text-white">Overall leaderboard</h2>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -244,8 +244,8 @@ export default function AdminOverallLeaderboard({
 
           <div className="grid gap-4 sm:grid-cols-3">
             {[
-              { key: 'first', label: '1st place (+3 pts)' },
-              { key: 'second', label: '2nd place (+2 pts)' },
+              { key: 'first', label: '1st place (+5 pts)' },
+              { key: 'second', label: '2nd place (+3 pts)' },
               { key: 'third', label: '3rd place (+1 pt)' },
             ].map((slot) => (
               <div key={slot.key}>

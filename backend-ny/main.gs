@@ -197,6 +197,8 @@ function dispatchAction(action, token, payload) {
       return handleAdminGetProjectorSnapshot(token, payload);
     case 'admin.updatePartyGame':
       return handleAdminUpdatePartyGame(token, payload);
+    case 'admin.loadPlannerLineup':
+      return handleAdminLoadPlannerLineup(token);
     case 'admin.saveGameResult':
       return handleAdminSaveGameResult(token, payload);
     case 'admin.updateProjectorState':

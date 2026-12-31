@@ -108,3 +108,41 @@ a,
     border-radius: 0;
   }
 }
+
+/* Luxury Projector Motion (lightweight GPU transforms only) */
+@keyframes nyIntroReveal {
+  0% { opacity: 0; transform: translateY(18px) scale(0.96); }
+  14% { opacity: 1; transform: translateY(0) scale(1); }
+  82% { opacity: 1; transform: translateY(0) scale(1); }
+  100% { opacity: 0; transform: translateY(-10px) scale(1.02); }
+}
+
+@keyframes nyStepFade {
+  0% { opacity: 0; transform: translateY(14px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes nyPodiumRise {
+  0% { opacity: 0; transform: translateY(28px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+.ny-intro-curtain {
+  animation: nyIntroReveal 2.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.ny-step-enter {
+  animation: nyStepFade 0.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.ny-podium-rise {
+  animation: nyPodiumRise 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ny-intro-curtain,
+  .ny-step-enter,
+  .ny-podium-rise {
+    animation: none !important;
+  }
+}

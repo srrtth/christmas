@@ -5,6 +5,7 @@ import { PARTY_CONTENT } from '../config/partyContent';
 import { getCachedPhoto, setCachedPhoto } from '../utils/photoCache';
 import FestiveEffects from './FestiveEffects';
 import PartyQrCode from './PartyQrCode';
+import ProjectorGameBoard from './ProjectorGameBoard';
 
 function pad(n) {
   return String(Math.max(0, Math.floor(n))).padStart(2, '0');
@@ -46,6 +47,8 @@ export default function ProjectorStage({
   const [photos, setPhotos] = useState({});
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [stopExpired, setStopExpired] = useState(false);
+  const [introVisible, setIntroVisible] = useState(false);
+  const lastIntroMsRef = useRef(null);
   const serverOffsetRef = useRef(0);
   const railRef = useRef(null);
   const mirrorVideoRef = useRef(null);
@@ -95,7 +98,19 @@ export default function ProjectorStage({
     return () => window.clearInterval(id);
   }, []);
 
-  // Auto-expire timed overlays ("Stop drinking!" 4s / guest drink alert 5s)
+  // Animated game intro curtain (2.8s) whenever admin starts a game or clicks Play intro
+  useEffect(() => {
+    const introMs = proj.introAtMs;
+    if (!introMs || introMs === lastIntroMsRef.current) return undefined;
+    lastIntroMsRef.current = introMs;
+    const age = Date.now() + serverOffsetRef.current - introMs;
+    if (age > 4500) return undefined; // Don't replay stale intro on late page reload
+    setIntroVisible(true);
+    const t = window.setTimeout(() => setIntroVisible(false), 2850);
+    return () => window.clearTimeout(t);
+  }, [proj.introAtMs]);
+
+  // Auto-expire timed overlays ("Stop drinking!" 4s / guest drink alert 3s)
   useEffect(() => {
     if ((proj.overlay !== 'stop' && proj.overlay !== 'guest_drink') || !proj.overlayEndsAtMs) {
       setStopExpired(false);
@@ -202,7 +217,7 @@ export default function ProjectorStage({
         ? proj.overlay
         : null;
 
-  const fireworksMode = isMidnight
+  const fireworksMode = isMidnight || (proj.celebrateGameId && snapshot?.celebrateGame)
     ? 'barrage'
     : !toggles.showFireworks || proj.centerMode === 'blank'
       ? 'off'
@@ -218,6 +233,7 @@ export default function ProjectorStage({
   const players = snapshot?.players || [];
   const leaderboard = snapshot?.leaderboard || [];
   const activeGame = snapshot?.activeGame || null;
+  const celebrateGame = proj.celebrateGameId ? snapshot?.celebrateGame || null : null;
   const activeAnn = snapshot?.activeAnnouncement || null;
   const activeMusic = snapshot?.activeMusic || null;
   const activeMsg = proj.activeMessage || { title: '', body: '', imageUrl: '' };
@@ -287,52 +303,14 @@ export default function ProjectorStage({
 
     if (proj.centerMode === 'game' && activeGame) {
       return (
-        <div className="w-full max-w-2xl space-y-5 border-y border-white/30 bg-bottle/95 px-7 py-8 text-center">
-          <p className="text-xs font-medium text-emeraldLux">
-            Game {activeGame.order} · {activeGame.status === 'live' ? 'Live now' : activeGame.status === 'done' ? 'Finished' : 'Up next'}
-          </p>
-          <h2 className="font-display text-4xl font-normal leading-tight text-white md:text-6xl">
-            {activeGame.name}
-          </h2>
-          {activeGame.rules && (
-            <p className="mx-auto max-w-xl text-base font-light leading-relaxed text-white/85 md:text-xl">
-              {activeGame.rules}
-            </p>
-          )}
-          {(timerSecLeft > 0 || proj.timer?.running) && (
-            <div className="mx-auto inline-block border border-crimson bg-bottleDark px-8 py-3">
-              <div className="text-[11px] font-light text-white/70">Timer</div>
-              <div className="font-display text-5xl tabular-nums text-white md:text-6xl">
-                {formatTimer(timerSecLeft)}
-              </div>
-            </div>
-          )}
-          {activeGame.currentPlayers?.length > 0 && (
-            <div className="border-t border-white/20 pt-4">
-              <p className="mb-2 text-xs font-light text-white/65">Playing now</p>
-              <div className="flex flex-wrap justify-center gap-3 text-sm md:text-base">
-                {activeGame.currentPlayers.map((cp) => (
-                  <span key={cp.userId} className="border border-white/30 bg-bottleDark px-3 py-1 text-white">
-                    @{cp.username}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-          {(activeGame.results?.first || activeGame.results?.second || activeGame.results?.third) && (
-            <div className="flex flex-wrap justify-center gap-5 border-t border-white/20 pt-4 text-sm md:text-base">
-              {activeGame.results.first && (
-                <span className="text-snow">1st · <strong>@{activeGame.results.first}</strong> (+3)</span>
-              )}
-              {activeGame.results.second && (
-                <span className="text-snow/90">2nd · <strong>@{activeGame.results.second}</strong> (+2)</span>
-              )}
-              {activeGame.results.third && (
-                <span className="text-snow/80">3rd · <strong>@{activeGame.results.third}</strong> (+1)</span>
-              )}
-            </div>
-          )}
-        </div>
+        <ProjectorGameBoard
+          game={activeGame}
+          players={players}
+          stepIndex={proj.activeStepIndex}
+          timerSecLeft={timerSecLeft}
+          timerRunning={Boolean(proj.timer?.running)}
+          serverOffsetMs={serverOffsetRef.current}
+        />
       );
     }
 
@@ -561,14 +539,14 @@ export default function ProjectorStage({
               {renderCenterContent()}
             </main>
 
-            {/* RIGHT: Overall Leaderboard (3/2/1 pts, standard tie ranking) */}
+            {/* RIGHT: Overall Leaderboard (5/3/1 pts, standard tie ranking) */}
             {toggles.showLeaderboard && (
               <aside className="col-span-3 flex min-h-0 flex-col border-l border-white/20 pl-4">
                 <div className="mb-3 flex items-baseline justify-between border-b border-white/15 pb-2">
                   <h3 className="font-display text-lg font-normal text-white md:text-2xl">
                     Standings
                   </h3>
-                  <span className="text-[11px] font-light text-white/65">3 · 2 · 1 pts</span>
+                  <span className="text-[11px] font-light text-white/65">5 · 3 · 1 pts</span>
                 </div>
                 <div className="min-h-0 flex-1 space-y-2 overflow-hidden">
                   {leaderboard.length === 0 ? (
@@ -637,7 +615,66 @@ export default function ProjectorStage({
         </div>
       )}
 
-      {/* GUEST DRINK REQUEST OVERLAY (5s + 0.75x sound cue) */}
+      {/* ANIMATED GAME INTRO CURTAIN (2.8s when starting a game) */}
+      {!isMidnight && !preview && introVisible && activeGame && (
+        <div
+          key={`intro-${proj.introAtMs}`}
+          className="ny-intro-curtain pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-bottle/95 px-8 text-center"
+        >
+          <p className="text-sm font-medium tracking-[0.28em] text-emeraldLux md:text-lg">
+            GAME {activeGame.order}
+          </p>
+          <div className="my-4 h-px w-24 bg-crimson" />
+          <h2 className="font-display text-6xl font-normal leading-tight text-white md:text-8xl">
+            {activeGame.name}
+          </h2>
+          {activeGame.rules && (
+            <p className="mt-5 max-w-2xl text-lg font-light text-white/80 md:text-2xl">
+              {activeGame.rules}
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* WINNER CELEBRATION PODIUM (+ fireworks barrage) */}
+      {!isMidnight && !activeOverlay && celebrateGame && (
+        <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-bottle/88 px-6 text-center">
+          <p className="text-xs font-medium tracking-[0.28em] text-emeraldLux md:text-base">
+            {celebrateGame.name} · Winners
+          </p>
+          <h2 className="mt-2 font-display text-4xl font-normal text-white md:text-7xl">
+            Congratulations!
+          </h2>
+          <div className="ny-podium-rise mt-8 flex w-full max-w-3xl flex-wrap items-end justify-center gap-4 md:gap-6">
+            {celebrateGame.results?.second && (
+              <div className="w-44 border-t-4 border-white/60 bg-bottleDark/95 px-4 py-6 md:w-52">
+                <p className="text-xs font-light text-white/75">2nd · +3 pts</p>
+                <p className="mt-2 font-display text-2xl text-white md:text-3xl">
+                  @{celebrateGame.results.second}
+                </p>
+              </div>
+            )}
+            {celebrateGame.results?.first && (
+              <div className="w-52 border-t-4 border-crimson bg-crimson/25 px-5 py-9 md:w-64">
+                <p className="text-xs font-medium tracking-widest text-white/90">1st · +5 pts</p>
+                <p className="mt-2 font-display text-3xl text-white md:text-5xl">
+                  @{celebrateGame.results.first}
+                </p>
+              </div>
+            )}
+            {celebrateGame.results?.third && (
+              <div className="w-44 border-t-4 border-emeraldLux bg-bottleDark/95 px-4 py-5 md:w-52">
+                <p className="text-xs font-light text-white/75">3rd · +1 pt</p>
+                <p className="mt-2 font-display text-2xl text-white md:text-3xl">
+                  @{celebrateGame.results.third}
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* GUEST DRINK REQUEST OVERLAY (3s + 1.0x sound cue) */}
       {!isMidnight && activeOverlay === 'guest_drink' && (
         <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-crimson/95 px-6 text-center">
           <p className="text-sm font-medium tracking-widest text-white/85 md:text-xl">
