@@ -257,6 +257,11 @@ function createNyHarness(options = {}) {
     setDb: (next) => {
       fileContent = JSON.stringify(next);
     },
+    getGamesDb: () => JSON.parse(gamesFileContent),
+    setGamesDb: (next) => {
+      gamesFileContent = JSON.stringify(next);
+      cacheStore.clear();
+    },
     setMailHook: (fn) => {
       mailSendHook = fn;
     },
@@ -1575,6 +1580,43 @@ test('26. Party code entry, guest drink request (cooldown + overlay + cue), admi
   assert.equal(raw.includes('9800000088'), false);
   assert.equal(raw.includes('thirsty@example.com'), false);
 });
+
+test('27. Guest drink request hard cap at 5 per user with exact Sarath message', () => {
+  const h = createNyHarness();
+  const u = registerCompleteGuest(h, { username: 'fivecap', phone: '9800000077', email: 'fivecap@example.com', pin: '2027' });
+  const adminToken = h.call('admin.login', { username: ADMIN_USER, password: ADMIN_PASS }).data.token;
+  const code = h.call('admin.getPartyState', {}, adminToken).data.partyNight.partyCode;
+
+  for (let i = 1; i <= 5; i++) {
+    if (i > 1) {
+      const gdb = h.getGamesDb();
+      gdb.partyNight.drinkRequests.forEach((d) => { d.createdAtMs = Date.now() - 60000; });
+      h.setGamesDb(gdb);
+    }
+    const r = h.call('party.requestDrink', { code }, u.token);
+    assert.equal(r.ok, true, `Request ${i} should succeed`);
+    assert.equal(r.data.drinkQuota.used, i);
+    assert.equal(r.data.drinkQuota.remaining, 5 - i);
+    if (i === 5) {
+      assert.equal(r.data.drinkQuota.limitReached, true);
+      assert.equal(r.data.limitMessage, 'Sarath (The god), says: Adichath mathi myre');
+    }
+  }
+
+  // 6th request MUST be blocked even after cooldown passes!
+  const gdb = h.getGamesDb();
+  gdb.partyNight.drinkRequests.forEach((d) => { d.createdAtMs = Date.now() - 60000; });
+  h.setGamesDb(gdb);
+  const blocked = h.call('party.requestDrink', { code }, u.token);
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.error.code, 'DRINK_LIMIT_REACHED');
+  assert.equal(blocked.error.message, 'Sarath (The god), says: Adichath mathi myre');
+  // verifyCode also reports limitReached so refresh keeps button disabled
+  const vc = h.call('party.verifyCode', { code }, u.token);
+  assert.equal(vc.data.drinkQuota.limitReached, true);
+  assert.equal(vc.data.drinkQuota.remaining, 0);
+});
+
 
 
 

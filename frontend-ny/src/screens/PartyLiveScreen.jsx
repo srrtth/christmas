@@ -40,9 +40,34 @@ export default function PartyLiveScreen({ state, onExitHome, onToast }) {
   const [codeInput, setCodeInput] = useState(() => extractCodeFromQr());
   const [verifying, setVerifying] = useState(false);
   const [requestingDrink, setRequestingDrink] = useState(false);
+  const [drinkQuota, setDrinkQuota] = useState({ used: 0, max: 5, remaining: 5, limitReached: false });
+  const [showLimitPopup, setShowLimitPopup] = useState(false);
   const [cooldownEndMs, setCooldownEndMs] = useState(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [error, setError] = useState('');
+
+  // Sync current drink quota when already unlocked so refresh keeps exact count & disabled state
+  useEffect(() => {
+    if (!savedCode) return undefined;
+    let active = true;
+    apiCall('party.verifyCode', { code: savedCode })
+      .then((res) => {
+        if (!active) return;
+        if (res?.drinkQuota) {
+          setDrinkQuota(res.drinkQuota);
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        if (err?.code === 'INVALID_PARTY_CODE') {
+          saveCode('');
+          setSavedCode('');
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [savedCode]);
 
   // Auto-verify & enter party seamlessly when guest opens via QR scan (`#/party?code=XXXX`)!
   useEffect(() => {
@@ -63,6 +88,7 @@ export default function PartyLiveScreen({ state, onExitHome, onToast }) {
         if (!active) return;
         saveCode(res.partyCode);
         setSavedCode(res.partyCode);
+        if (res?.drinkQuota) setDrinkQuota(res.drinkQuota);
         setCodeInput('');
         try {
           window.sessionStorage.removeItem(PENDING_PARTY_CODE_KEY);
@@ -106,6 +132,7 @@ export default function PartyLiveScreen({ state, onExitHome, onToast }) {
       const res = await apiCall('party.verifyCode', { code: clean });
       saveCode(res.partyCode);
       setSavedCode(res.partyCode);
+      if (res?.drinkQuota) setDrinkQuota(res.drinkQuota);
       setCodeInput('');
       onToast?.({ type: 'success', message: 'You’re in the live party room!' });
     } catch (err) {
@@ -116,17 +143,30 @@ export default function PartyLiveScreen({ state, onExitHome, onToast }) {
   }
 
   async function handleAskForDrink() {
+    if (drinkQuota.limitReached) {
+      setShowLimitPopup(true);
+      return;
+    }
     if (waitSec > 0 || requestingDrink) return;
     setError('');
     setRequestingDrink(true);
     try {
       const res = await apiCall('party.requestDrink', { code: savedCode });
+      if (res?.drinkQuota) {
+        setDrinkQuota(res.drinkQuota);
+        if (res.drinkQuota.limitReached) {
+          setShowLimitPopup(true);
+        }
+      }
       const cd = (res?.cooldownSec || 20) * 1000;
       setCooldownEndMs(Date.now() + cd);
       setNowMs(Date.now());
       onToast?.({ type: 'success', message: 'Sent to the projector! Look up! 🍻' });
     } catch (err) {
-      if (err?.code === 'INVALID_PARTY_CODE') {
+      if (err?.code === 'DRINK_LIMIT_REACHED') {
+        setDrinkQuota({ used: 5, max: 5, remaining: 0, limitReached: true });
+        setShowLimitPopup(true);
+      } else if (err?.code === 'INVALID_PARTY_CODE') {
         saveCode('');
         setSavedCode('');
         setError('Party code changed — enter the new code from the projector.');
@@ -217,27 +257,38 @@ export default function PartyLiveScreen({ state, onExitHome, onToast }) {
               </div>
             )}
 
-            {/* Big Ask-for-a-drink button */}
+            {/* Big Ask-for-a-drink button (max 5 per user) */}
             <section className="space-y-3 border border-white/25 bg-bottleDark/90 p-6 text-center">
-              <p className="text-xs font-light text-white/75">
-                Thirsty? Alert the hosts on the big screen
-              </p>
+              <div className="flex items-center justify-between text-xs font-light text-white/75">
+                <span>Thirsty? Alert the hosts on the big screen</span>
+                <span className="tabular-nums text-white/85">
+                  {drinkQuota.remaining}/{drinkQuota.max || 5} left
+                </span>
+              </div>
               <button
                 type="button"
-                disabled={waitSec > 0 || requestingDrink}
+                disabled={drinkQuota.limitReached || waitSec > 0 || requestingDrink}
                 onClick={handleAskForDrink}
-                className="w-full bg-crimson py-6 font-display text-3xl font-normal text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                className="w-full bg-crimson py-6 font-display text-3xl font-normal text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
                 style={{ borderRadius: '2px' }}
               >
-                {waitSec > 0
-                  ? `Wait ${waitSec}s…`
-                  : requestingDrink
-                    ? 'Sending…'
-                    : 'Ask for a drink 🍻'}
+                {drinkQuota.limitReached
+                  ? 'Limit reached (5/5)'
+                  : waitSec > 0
+                    ? `Wait ${waitSec}s…`
+                    : requestingDrink
+                      ? 'Sending…'
+                      : 'Ask for a drink 🍻'}
               </button>
-              <p className="text-[11px] font-light text-white/55">
-                Shows your name live on the projector with a sound cue (20 s cooldown).
-              </p>
+              {drinkQuota.limitReached ? (
+                <p className="text-xs font-medium text-crimson">
+                  Sarath (The god), says: Adichath mathi myre
+                </p>
+              ) : (
+                <p className="text-[11px] font-light text-white/55">
+                  Shows your name live on the projector with a sound cue (max 5 per user · 20 s cooldown).
+                </p>
+              )}
             </section>
 
             {/* DJ Song Request Queue (3/hr limit + live countdown) */}
@@ -267,6 +318,32 @@ export default function PartyLiveScreen({ state, onExitHome, onToast }) {
           </div>
         )}
       </main>
+
+      {/* Drink limit popup (after 5 requests per user) */}
+      {showLimitPopup && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-5"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="lux-light w-full max-w-sm border-t-4 border-crimson p-7 text-center">
+            <p className="text-xs font-medium text-crimson">Sarath (The god), says:</p>
+            <h2 className="mt-3 font-display text-3xl font-normal leading-tight text-bottle">
+              Adichath mathi myre
+            </h2>
+            <p className="mt-3 text-xs font-light text-bottle/70">
+              You’ve used all 5 drink requests for the night.
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowLimitPopup(false)}
+              className="btn-primary mt-6 w-full py-3"
+            >
+              Okay
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

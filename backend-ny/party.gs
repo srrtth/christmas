@@ -10,6 +10,8 @@ var PartyNight = (function () {
   var STOP_OVERLAY_DURATION_MS = 4000;
   var GUEST_DRINK_OVERLAY_MS = 3000; // Matches 3.0s clip (1:18-1:21) at 1.0x speed
   var DRINK_REQUEST_COOLDOWN_MS = 20000;
+  var MAX_DRINK_REQUESTS_PER_USER = 5;
+  var DRINK_LIMIT_MESSAGE = 'Sarath (The god), says: Adichath mathi myre';
   var VALID_DRINK_REQ_STATUS = { pending: true, served: true, dismissed: true };
   var VALID_STATUS = { upcoming: true, live: true, done: true };
   var VALID_CENTER = {
@@ -538,6 +540,20 @@ var PartyNight = (function () {
     };
   }
 
+  function computeDrinkQuota(requests, userId) {
+    var list = Array.isArray(requests) ? requests : [];
+    var used = 0;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].userId === userId) used++;
+    }
+    return {
+      used: used,
+      max: MAX_DRINK_REQUESTS_PER_USER,
+      remaining: Math.max(0, MAX_DRINK_REQUESTS_PER_USER - used),
+      limitReached: used >= MAX_DRINK_REQUESTS_PER_USER,
+    };
+  }
+
   function sanitizeDrinkRequests(requests) {
     var list = Array.isArray(requests) ? requests : [];
     var out = [];
@@ -578,6 +594,8 @@ var PartyNight = (function () {
     STOP_OVERLAY_DURATION_MS: STOP_OVERLAY_DURATION_MS,
     GUEST_DRINK_OVERLAY_MS: GUEST_DRINK_OVERLAY_MS,
     DRINK_REQUEST_COOLDOWN_MS: DRINK_REQUEST_COOLDOWN_MS,
+    MAX_DRINK_REQUESTS_PER_USER: MAX_DRINK_REQUESTS_PER_USER,
+    DRINK_LIMIT_MESSAGE: DRINK_LIMIT_MESSAGE,
     VALID_STATUS: VALID_STATUS,
     VALID_CENTER: VALID_CENTER,
     VALID_FW: VALID_FW,
@@ -595,6 +613,7 @@ var PartyNight = (function () {
     suggestGame1Top3: suggestGame1Top3,
     sanitizeMusicRequests: sanitizeMusicRequests,
     sanitizeDrinkRequests: sanitizeDrinkRequests,
+    computeDrinkQuota: computeDrinkQuota,
     computeMusicQuota: computeMusicQuota,
     buildProjectorSnapshot: buildProjectorSnapshot,
   };
@@ -1062,7 +1081,7 @@ function handleAdminExportPartyResults(token, payload) {
 
 function handlePartyVerifyCode(token, payload) {
   var mainDb = Db.readCached();
-  Auth.requireGuestSession(mainDb, token);
+  var user = Auth.requireGuestSession(mainDb, token);
   var code = String((payload && payload.code) || '').replace(/\D+/g, '').slice(0, 4);
   if (code.length !== 4) {
     throw Auth.makeError('INVALID_PARTY_CODE', 'Enter the 4-digit code shown on the projector.');
@@ -1072,7 +1091,12 @@ function handlePartyVerifyCode(token, payload) {
   if (code !== currentCode) {
     throw Auth.makeError('INVALID_PARTY_CODE', 'Wrong party code — check the projector screen.');
   }
-  return { verified: true, partyCode: currentCode };
+  var pn = PartyNight.normalizePartyNight(gdb.partyNight);
+  return {
+    verified: true,
+    partyCode: currentCode,
+    drinkQuota: PartyNight.computeDrinkQuota(pn.drinkRequests, user.id),
+  };
 }
 
 function handlePartyRequestDrink(token, payload) {
@@ -1085,6 +1109,10 @@ function handlePartyRequestDrink(token, payload) {
     var pn = PartyNight.ensure(gdb);
     if (!code || code !== pn.partyCode) {
       throw Auth.makeError('INVALID_PARTY_CODE', 'Party code expired or wrong — re-enter from projector.');
+    }
+    var quotaBefore = PartyNight.computeDrinkQuota(pn.drinkRequests, user.id);
+    if (quotaBefore.limitReached) {
+      throw Auth.makeError('DRINK_LIMIT_REACHED', PartyNight.DRINK_LIMIT_MESSAGE, quotaBefore);
     }
     var nowMs = Date.now();
     // 20-second per-guest cooldown so nobody spams the projector
@@ -1107,8 +1135,8 @@ function handlePartyRequestDrink(token, payload) {
       createdAtMs: nowMs,
     };
     pn.drinkRequests.push(item);
-    if (pn.drinkRequests.length > 60) {
-      pn.drinkRequests = pn.drinkRequests.slice(pn.drinkRequests.length - 60);
+    if (pn.drinkRequests.length > 200) {
+      pn.drinkRequests = pn.drinkRequests.slice(pn.drinkRequests.length - 200);
     }
 
     pn.projector.overlay = 'guest_drink';
@@ -1123,10 +1151,13 @@ function handlePartyRequestDrink(token, payload) {
     };
     PartyNight.bumpRev(pn);
 
+    var quotaAfter = PartyNight.computeDrinkQuota(pn.drinkRequests, user.id);
     return {
       sent: true,
       request: item,
       cooldownSec: Math.round(PartyNight.DRINK_REQUEST_COOLDOWN_MS / 1000),
+      drinkQuota: quotaAfter,
+      limitMessage: quotaAfter.limitReached ? PartyNight.DRINK_LIMIT_MESSAGE : null,
     };
   });
 }
