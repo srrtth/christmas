@@ -600,9 +600,9 @@ export default function ProjectorStage({
           {/* Compact docked countdown (bottom) */}
           {centerOccupied && proj.countdownPosition === 'bottom' && renderCountdownBlock(true)}
 
-          {/* Subtle party entry code badge for guests */}
+          {/* Subtle party entry code badge inside projector frame (never overlaps admin page!) */}
           {snapshot?.partyCode && (
-            <div className="pointer-events-none fixed bottom-4 left-1/2 z-20 -translate-x-1/2 border border-white/30 bg-bottleDark/90 px-4 py-1.5 text-center">
+            <div className="pointer-events-none absolute bottom-3 left-1/2 z-20 -translate-x-1/2 border border-white/30 bg-bottleDark/90 px-4 py-1.5 text-center whitespace-nowrap">
               <span className="text-[11px] font-light text-white/75">Join party · Code </span>
               <span className="font-display text-lg tracking-[0.2em] text-white">
                 {snapshot.partyCode}

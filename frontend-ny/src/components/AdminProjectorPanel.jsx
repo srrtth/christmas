@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { apiCall } from '../api/client';
 import { broadcastProjectorSnapshot } from '../utils/projectorSync';
 import { tabMirrorSender } from '../utils/tabMirror';
+import { drinkAudio } from '../utils/drinkAudio';
 import ProjectorStage from './ProjectorStage';
 
 function extractYouTubeId(input) {
@@ -357,19 +358,39 @@ export default function AdminProjectorPanel({
 
         {/* Big action buttons + Party Entry Code */}
         <div className="flex flex-col justify-between gap-4 lg:col-span-4">
-          <div className="flex items-center justify-between border border-emeraldLux bg-bottleDark px-4 py-3">
-            <div>
-              <p className="text-[11px] font-light text-white/70">Projector entry code</p>
-              <p className="font-display text-3xl tracking-[0.22em] text-white">{partyCode}</p>
+          <div className="space-y-2 border border-emeraldLux bg-bottleDark px-4 py-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-[11px] font-light text-white/70">Projector entry code</p>
+                <p className="font-display text-3xl tracking-[0.22em] text-white">{partyCode}</p>
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleRegenerateCode}
+                className="btn-ghost px-3 py-1.5 text-xs"
+              >
+                New code
+              </button>
             </div>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={handleRegenerateCode}
-              className="btn-ghost px-3 py-1.5 text-xs"
-            >
-              New code
-            </button>
+            <div className="grid grid-cols-2 gap-2 border-t border-white/15 pt-2">
+              <button
+                type="button"
+                onClick={() => drinkAudio.play('admin')}
+                className="border border-white/25 py-1.5 text-[11px] text-white/85 hover:border-white"
+                style={{ borderRadius: '2px' }}
+              >
+                Test admin cue (1:10)
+              </button>
+              <button
+                type="button"
+                onClick={() => drinkAudio.play('guest')}
+                className="border border-white/25 py-1.5 text-[11px] text-white/85 hover:border-white"
+                style={{ borderRadius: '2px' }}
+              >
+                Test guest cue (0.75×)
+              </button>
+            </div>
           </div>
           <div className="space-y-3">
             <p className="text-xs font-light text-white/70">Instant party cues</p>

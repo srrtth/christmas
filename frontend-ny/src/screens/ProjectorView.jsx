@@ -6,6 +6,7 @@ import {
   subscribeProjectorSnapshot,
 } from '../utils/projectorSync';
 import { subscribeTabMirror } from '../utils/tabMirror';
+import { drinkAudio } from '../utils/drinkAudio';
 import ProjectorStage from '../components/ProjectorStage';
 
 /**
@@ -22,77 +23,29 @@ export default function ProjectorView({ onToast }) {
   const [snapshot, setSnapshot] = useState(() => readCachedProjectorSnapshot());
   const [mirrorStream, setMirrorStream] = useState(null);
   const [offline, setOffline] = useState(false);
+  const [soundUnlocked, setSoundUnlocked] = useState(() => drinkAudio.isUnlocked());
   const revRef = useRef(snapshot?.rev || 0);
-  const lastCueIdRef = useRef(snapshot?.projector?.drinkCue?.id || '');
-  const adminAudioRef = useRef(null);
-  const guestAudioRef = useRef(null);
 
-  // Preload both tiny AAC drink sound cues (admin 1:10-1:14 @ 1x, guest 1:18-1:20 @ 0.75x)
+  // Preload & auto-unlock Web Audio cues (admin 1:10-1:14 @ 1x, guest 1:18-1:20 @ 0.75x)
   useEffect(() => {
-    const adminEl = new Audio('./audio/drink-admin.aac');
-    adminEl.preload = 'auto';
-    adminEl.volume = 1.0;
-    const guestEl = new Audio('./audio/drink-guest.aac');
-    guestEl.preload = 'auto';
-    guestEl.volume = 1.0;
-    adminAudioRef.current = adminEl;
-    guestAudioRef.current = guestEl;
-
-    // Unlock autoplay quietly on first interaction in projector window (e.g. clicking F11)
+    drinkAudio.preloadAll();
+    const unsub = drinkAudio.onStateChange((unlocked) => setSoundUnlocked(unlocked));
     const unlock = () => {
-      [adminEl, guestEl].forEach((el) => {
-        try {
-          el.muted = true;
-          const p = el.play();
-          if (p && typeof p.then === 'function') {
-            p.then(() => {
-              el.pause();
-              el.currentTime = 0;
-              el.muted = false;
-            }).catch(() => {
-              el.muted = false;
-            });
-          }
-        } catch {
-          el.muted = false;
-        }
-      });
+      drinkAudio.unlock().then((ok) => setSoundUnlocked(ok));
     };
-    window.addEventListener('pointerdown', unlock, { once: true });
-    window.addEventListener('keydown', unlock, { once: true });
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('keydown', unlock, { passive: true });
     return () => {
+      unsub();
       window.removeEventListener('pointerdown', unlock);
       window.removeEventListener('keydown', unlock);
     };
   }, []);
 
-  const playDrinkCueIfNew = useCallback((cue) => {
-    if (!cue?.id || cue.id === lastCueIdRef.current) return;
-    // Ignore stale cues older than 20 seconds (e.g. page refresh)
-    if (cue.atMs && Date.now() - cue.atMs > 20000) {
-      lastCueIdRef.current = cue.id;
-      return;
-    }
-    lastCueIdRef.current = cue.id;
-    const isGuest = cue.kind === 'guest';
-    const el = isGuest ? guestAudioRef.current : adminAudioRef.current;
-    if (!el) return;
-    try {
-      el.pause();
-      el.muted = false;
-      el.currentTime = 0;
-      el.playbackRate = isGuest ? 0.75 : 1.0;
-      if ('preservesPitch' in el) el.preservesPitch = !isGuest;
-      if ('webkitPreservesPitch' in el) el.webkitPreservesPitch = !isGuest;
-      const p = el.play();
-      if (p && typeof p.catch === 'function') p.catch(() => {});
-    } catch {}
-  }, []);
-
   const applySnapshot = useCallback((next) => {
     if (!next?.projector) return;
     if (next.projector.drinkCue) {
-      playDrinkCueIfNew(next.projector.drinkCue);
+      drinkAudio.play(next.projector.drinkCue.kind, next.projector.drinkCue);
     }
     setSnapshot((prev) => {
       if (typeof next.rev === 'number' && revRef.current && next.rev < revRef.current && !next.ephemeralImageDataUrl) {
@@ -112,7 +65,7 @@ export default function ProjectorView({ onToast }) {
       };
     });
     setOffline(false);
-  }, [playDrinkCueIfNew]);
+  }, []);
 
   const pollServer = useCallback(async () => {
     if (!getAdminToken()) return;
@@ -228,6 +181,15 @@ export default function ProjectorView({ onToast }) {
         scope="admin"
         mirrorStream={mirrorStream}
       />
+      {/* Disappears forever on first click anywhere inside the projector tab */}
+      {!soundUnlocked && (
+        <div
+          className="pointer-events-none fixed top-4 left-1/2 z-50 -translate-x-1/2 border border-white/40 bg-bottleDark/90 px-4 py-1.5 text-xs font-light text-white/90"
+          style={{ borderRadius: '2px' }}
+        >
+          Click once anywhere to enable projector sound
+        </div>
+      )}
       {/* Tiny passive indicator ONLY when offline/reconnecting — zero menus or buttons */}
       {offline && (
         <div
