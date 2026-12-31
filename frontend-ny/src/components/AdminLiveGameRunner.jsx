@@ -19,6 +19,7 @@ import {
   reshuffleCurrentMemoryBoard,
   resolveBlindfoldRound,
   resolveMemoryMismatch,
+  resolveMemorySign,
   startBalloonTurn,
   startGroups8Final,
   startMemoryFinal,
@@ -522,7 +523,6 @@ function MemoryGameController({ game, players, onSaveState, onSavePlaces, onToas
     state.phase === 'final' || state.phase === 'done'
       ? state.finalGroup
       : state.groups.find((g) => g.id === state.activeGroupId) || state.groups[0];
-  const signMap = Object.fromEntries((state.signs || DEFAULT_MEMORY_SIGNS).map((s) => [s.id, s]));
   const standings = getMemoryGroupStandings(activeBoard);
   const currentTurnUid = activeBoard?.players?.[activeBoard.turnIndex];
   const suggestedFinalists = getMemorySuggestedFinalists(state);
@@ -622,19 +622,19 @@ function MemoryGameController({ game, players, onSaveState, onSavePlaces, onToas
 
       {/* 26-Card Interactive Grid (1..26) */}
       {activeBoard && (
-        <div className="grid grid-cols-6 gap-2 sm:grid-cols-7 md:grid-cols-[repeat(13,minmax(0,1fr))]">
+        <div className="grid grid-cols-5 gap-2 sm:grid-cols-7">
           {activeBoard.board.map((c) => {
-            const sign = signMap[c.signId] || DEFAULT_MEMORY_SIGNS[0];
+            const sign = resolveMemorySign(c.signId);
             if (c.matched) {
               return (
                 <div
                   key={c.index}
-                  className="flex aspect-square flex-col items-center justify-center border border-emeraldLux/40 bg-emeraldLux/15 text-center opacity-55"
+                  className="flex aspect-[4/3] flex-col items-center justify-center overflow-hidden border border-emeraldLux/40 bg-emeraldLux/15 p-1 text-center opacity-50"
                   style={{ borderRadius: '2px' }}
                   title={`Matched: ${sign.label}`}
                 >
-                  <span className="text-lg">{sign.symbol}</span>
-                  <span className="text-[9px] text-bottle/70">{c.index + 1}</span>
+                  <img src={sign.image} alt={sign.label} className="min-h-0 w-full flex-1 object-contain" />
+                  <span className="truncate text-[9px] text-bottle/80">{c.index + 1} · {sign.label}</span>
                 </div>
               );
             }
@@ -642,13 +642,16 @@ function MemoryGameController({ game, players, onSaveState, onSavePlaces, onToas
               return (
                 <div
                   key={c.index}
-                  className="flex aspect-square flex-col items-center justify-center border-2 text-center text-white"
-                  style={{ borderColor: sign.color, backgroundColor: sign.bg, borderRadius: '2px' }}
+                  className="flex aspect-[4/3] flex-col items-center justify-between overflow-hidden border-2 bg-[#F5F5F3] p-1 text-center"
+                  style={{ borderColor: sign.color, borderRadius: '2px' }}
                 >
-                  <span className="text-xl leading-none" style={{ color: sign.color }}>
-                    {sign.symbol}
+                  <img src={sign.image} alt={sign.label} className="min-h-0 w-full flex-1 object-contain" />
+                  <span
+                    className="w-full truncate px-1 py-0.5 text-[9px] font-semibold leading-tight text-white"
+                    style={{ backgroundColor: sign.color }}
+                  >
+                    {sign.label}
                   </span>
-                  <span className="mt-0.5 text-[9px] font-medium text-white/90">{sign.label}</span>
                 </div>
               );
             }
@@ -657,7 +660,7 @@ function MemoryGameController({ game, players, onSaveState, onSavePlaces, onToas
                 key={c.index}
                 type="button"
                 onClick={() => onSaveState(flipMemoryCard(state, c.index))}
-                className="flex aspect-square items-center justify-center border border-bottle/35 bg-bottle font-display text-lg text-white transition-transform hover:scale-[1.03] active:scale-95"
+                className="flex aspect-[4/3] items-center justify-center border border-bottle/35 bg-bottle font-display text-xl text-white transition-transform hover:scale-[1.03] active:scale-95"
                 style={{ borderRadius: '2px' }}
               >
                 {c.index + 1}

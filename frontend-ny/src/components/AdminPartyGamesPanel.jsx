@@ -272,8 +272,20 @@ export default function AdminPartyGamesPanel({ partyState, onPartyUpdate, onToas
     }
   }
 
+  async function flushSaveQueueAndWait() {
+    const q = saveQueueRef.current;
+    while (q.pending || q.inFlight) {
+      if (!q.inFlight && q.pending) {
+        await flushSaveQueue();
+      } else {
+        await new Promise((r) => window.setTimeout(r, 80));
+      }
+    }
+  }
+
   async function showGameOnProjector(game) {
     setExpandedId(game.id);
+    const localGame = games.find((x) => x.id === game.id) || game;
     const introPatch = {
       centerMode: 'game',
       activeGameId: game.id,
@@ -287,6 +299,8 @@ export default function AdminPartyGamesPanel({ partyState, onPartyUpdate, onToas
 
     setBusy(true);
     try {
+      // Wait for any pending live state write (e.g., Memory Group 1 board!) before switching projector
+      await flushSaveQueueAndWait();
       await apiCall('admin.updatePartyGame', { gameId: game.id, status: 'live' }, { scope: 'admin' });
       const res = await apiCall(
         'admin.updateProjectorState',
@@ -301,16 +315,26 @@ export default function AdminPartyGamesPanel({ partyState, onPartyUpdate, onToas
         },
         { scope: 'admin' }
       );
-      if (res?.snapshot) broadcastProjectorSnapshot(res.snapshot);
-      onPartyUpdate?.((prev) =>
-        prev
-          ? {
-              ...prev,
-              partyNight: { ...prev.partyNight, games: nextGames, projector: res.projector },
-              snapshot: res.snapshot || prev.snapshot,
-            }
-          : prev
-      );
+      if (res?.snapshot) {
+        // Never let a stale server snapshot wipe out an already-created local live board
+        const mergedSnap =
+          localGame.state && !res.snapshot.activeGame?.state
+            ? {
+                ...res.snapshot,
+                activeGame: { ...res.snapshot.activeGame, state: localGame.state },
+              }
+            : res.snapshot;
+        broadcastProjectorSnapshot(mergedSnap);
+        onPartyUpdate?.((prev) =>
+          prev
+            ? {
+                ...prev,
+                partyNight: { ...prev.partyNight, games: nextGames, projector: res.projector },
+                snapshot: mergedSnap,
+              }
+            : prev
+        );
+      }
       onToast?.({ type: 'success', message: `${game.name} is live with intro!` });
     } catch (err) {
       onAuthError?.(err);

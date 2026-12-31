@@ -318,7 +318,7 @@ var PartyNight = (function () {
     if (!state || typeof state !== 'object' || Array.isArray(state)) return null;
     try {
       var json = JSON.stringify(state);
-      if (json.length > 24000) return null;
+      if (json.length > 48000) return null;
       return JSON.parse(json);
     } catch (e) {
       return null;

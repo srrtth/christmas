@@ -229,6 +229,13 @@ export default function ProjectorStage({
   const isBlank = !isMidnight && !showMirror && proj.centerMode === 'blank';
   const centerOccupied =
     showMirror || (proj.centerMode !== 'countdown' && proj.centerMode !== 'blank');
+  const isMemoryWide =
+    !showMirror &&
+    proj.centerMode === 'game' &&
+    snapshot?.activeGame?.type === 'memory' &&
+    (proj.activeStepIndex === null || proj.activeStepIndex === undefined);
+  const showLeftRail = toggles.showPlayers && !isMemoryWide;
+  const showRightRail = toggles.showLeaderboard && !isMemoryWide;
 
   const players = snapshot?.players || [];
   const leaderboard = snapshot?.leaderboard || [];
@@ -482,7 +489,7 @@ export default function ProjectorStage({
 
           <div className="grid min-h-0 flex-1 grid-cols-12 gap-4 px-5 py-5 md:gap-6 md:px-8 md:py-6">
             {/* LEFT: Registered Players Rail (auto-scroll) */}
-            {toggles.showPlayers && (
+            {showLeftRail && (
               <aside className="col-span-3 flex min-h-0 flex-col border-r border-white/20 pr-4">
                 <div className="mb-3 flex items-baseline justify-between border-b border-white/15 pb-2">
                   <h3 className="font-display text-lg font-normal text-white md:text-2xl">
@@ -529,9 +536,9 @@ export default function ProjectorStage({
             {/* CENTER: Countdown OR Active Game / Message / Announcement / Music / Welcome Image */}
             <main
               className={`flex min-h-0 flex-col items-center justify-center px-2 ${
-                toggles.showPlayers && toggles.showLeaderboard
+                showLeftRail && showRightRail
                   ? 'col-span-6'
-                  : toggles.showPlayers || toggles.showLeaderboard
+                  : showLeftRail || showRightRail
                     ? 'col-span-9'
                     : 'col-span-12'
               }`}
@@ -540,7 +547,7 @@ export default function ProjectorStage({
             </main>
 
             {/* RIGHT: Overall Leaderboard (5/3/1 pts, standard tie ranking) */}
-            {toggles.showLeaderboard && (
+            {showRightRail && (
               <aside className="col-span-3 flex min-h-0 flex-col border-l border-white/20 pl-4">
                 <div className="mb-3 flex items-baseline justify-between border-b border-white/15 pb-2">
                   <h3 className="font-display text-lg font-normal text-white md:text-2xl">

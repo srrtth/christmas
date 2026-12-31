@@ -19,20 +19,33 @@ export const POINTS = {
 export const BALLOON_MAX_MS = 90000;
 
 export const DEFAULT_MEMORY_SIGNS = [
-  { id: 'star', symbol: '★', label: 'Star', color: '#EAB308', bg: '#2C2205' },
-  { id: 'heart', symbol: '♥', label: 'Heart', color: '#F43F5E', bg: '#310913' },
-  { id: 'crown', symbol: '♛', label: 'Crown', color: '#F59E0B', bg: '#2D1A04' },
-  { id: 'bolt', symbol: '⚡', label: 'Bolt', color: '#FACC15', bg: '#2A2304' },
-  { id: 'moon', symbol: '☾', label: 'Moon', color: '#CBD5E1', bg: '#131D2B' },
-  { id: 'umbrella', symbol: '☂', label: 'Umbrella', color: '#38BDF8', bg: '#072234' },
-  { id: 'music', symbol: '♫', label: 'Music', color: '#C084FC', bg: '#220E35' },
-  { id: 'anchor', symbol: '⚓', label: 'Anchor', color: '#2DD4BF', bg: '#062624' },
-  { id: 'flame', symbol: '🔥', label: 'Flame', color: '#FB923C', bg: '#2F1506' },
-  { id: 'flower', symbol: '✿', label: 'Flower', color: '#F472B6', bg: '#2E0D20' },
-  { id: 'ball', symbol: '⚽', label: 'Ball', color: '#F8FAFC', bg: '#1E293B' },
-  { id: 'target', symbol: '◎', label: 'Target', color: '#EF4444', bg: '#2E0A0A' },
-  { id: 'diamond', symbol: '◆', label: 'Diamond', color: '#22D3EE', bg: '#06262E' },
+  { id: 'head-spinner', image: './memory/head-spinner.jpg', symbol: '01', label: 'Head Spinner', color: '#EAB308', bg: '#F5F5F3' },
+  { id: 'counter-top', image: './memory/counter-top.jpg', symbol: '02', label: 'Counter Top', color: '#F43F5E', bg: '#F5F5F3' },
+  { id: 'wheelbarrow', image: './memory/wheelbarrow.jpg', symbol: '03', label: 'Wheelbarrow', color: '#F59E0B', bg: '#F5F5F3' },
+  { id: 'lap-dance', image: './memory/lap-dance.jpg', symbol: '04', label: 'Lap Dance', color: '#38BDF8', bg: '#F5F5F3' },
+  { id: 'vertical-split', image: './memory/vertical-split.jpg', symbol: '05', label: 'Vertical Split', color: '#C084FC', bg: '#F5F5F3' },
+  { id: 'octolust', image: './memory/octolust.jpg', symbol: '06', label: 'Octolust', color: '#2DD4BF', bg: '#F5F5F3' },
+  { id: 'pillow-pump', image: './memory/pillow-pump.jpg', symbol: '07', label: 'Pillow Pump', color: '#FB923C', bg: '#F5F5F3' },
+  { id: 'row-your-boat', image: './memory/row-your-boat.jpg', symbol: '08', label: 'Row Your Boat', color: '#F472B6', bg: '#F5F5F3' },
+  { id: 'stairway', image: './memory/stairway.jpg', symbol: '09', label: 'Stairway', color: '#22D3EE', bg: '#F5F5F3' },
+  { id: 'tree-huggers', image: './memory/tree-huggers.jpg', symbol: '10', label: 'Tree Huggers', color: '#10B981', bg: '#F5F5F3' },
+  { id: 'sixty-nine', image: './memory/sixty-nine.jpg', symbol: '11', label: 'Sixty-Nine', color: '#EF4444', bg: '#F5F5F3' },
+  { id: 'making-bed', image: './memory/making-bed.jpg', symbol: '12', label: 'Making the Bed', color: '#6366F1', bg: '#F5F5F3' },
+  { id: 'supernova', image: './memory/supernova.jpg', symbol: '13', label: 'Supernova', color: '#D946EF', bg: '#F5F5F3' },
 ];
+
+const LEGACY_SIGN_IDS = [
+  'star', 'heart', 'crown', 'bolt', 'moon', 'umbrella', 'music',
+  'anchor', 'flame', 'flower', 'ball', 'target', 'diamond',
+];
+
+export function resolveMemorySign(signId) {
+  const direct = DEFAULT_MEMORY_SIGNS.find((s) => s.id === signId);
+  if (direct) return direct;
+  const legacyIdx = LEGACY_SIGN_IDS.indexOf(signId);
+  if (legacyIdx >= 0) return DEFAULT_MEMORY_SIGNS[legacyIdx];
+  return DEFAULT_MEMORY_SIGNS[0];
+}
 
 export function shuffle(list, rng = Math.random) {
   const arr = list.slice();

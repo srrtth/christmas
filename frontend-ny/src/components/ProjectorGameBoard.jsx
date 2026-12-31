@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import {
-  DEFAULT_MEMORY_SIGNS,
   computeBlindfoldPlaces,
   formatStopwatchMs,
   getMemoryGroupStandings,
   rankBalloonEntries,
+  resolveMemorySign,
 } from '../utils/partyGameEngines';
 
 function uname(players, uid) {
@@ -229,57 +229,81 @@ function StopwatchView({ game, players, serverOffsetMs }) {
 
 function MemoryView({ game, players }) {
   const st = game.state;
-  const activeBoard =
-    st.phase === 'final' || st.phase === 'done'
+  const activeBoard = st?.groups
+    ? st.phase === 'final' || st.phase === 'done'
       ? st.finalGroup
-      : st.groups.find((g) => g.id === st.activeGroupId) || st.groups[0];
-  if (!activeBoard) return null;
+      : st.groups.find((g) => g.id === st.activeGroupId) || st.groups[0]
+    : null;
 
-  const signMap = Object.fromEntries((st.signs || DEFAULT_MEMORY_SIGNS).map((s) => [s.id, s]));
-  const standings = getMemoryGroupStandings(activeBoard);
-  const turnUid = activeBoard.players?.[activeBoard.turnIndex];
+  const board = activeBoard
+    ? activeBoard.board
+    : Array.from({ length: 26 }, (_, idx) => ({
+        index: idx,
+        signId: null,
+        flipped: false,
+        matched: false,
+      }));
+  const standings = activeBoard ? getMemoryGroupStandings(activeBoard) : [];
+  const turnUid = activeBoard?.players?.[activeBoard.turnIndex];
 
   return (
-    <div className="w-full max-w-5xl space-y-4 border-y border-white/30 bg-bottle/95 px-5 py-5 text-center">
-      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-white/15 pb-2">
+    <div className="w-full max-w-6xl space-y-4 border-y border-white/30 bg-bottle/95 px-5 py-4 text-center">
+      {/* Top header: Group + Current turn */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/20 pb-3">
         <div className="text-left">
-          <span className="text-xs font-medium text-emeraldLux">
-            Memory game · {activeBoard.name}
-          </span>
+          <p className="text-xs font-medium tracking-wide text-emeraldLux md:text-sm">
+            {activeBoard ? `${activeBoard.name} · Current turn` : `${game.name} · Ready`}
+          </p>
+          <p className="font-display text-2xl font-normal text-white md:text-4xl">
+            {activeBoard
+              ? activeBoard.done
+                ? 'Board finished!'
+                : uname(players, turnUid)
+              : 'Pick groups in Admin to begin'}
+          </p>
         </div>
-        <div className="text-right">
-          <span className="text-xs font-light text-white/70">Turn: </span>
-          <span className="font-display text-xl text-white md:text-2xl">
-            {activeBoard.done ? 'Board finished!' : uname(players, turnUid)}
-          </span>
+        <div className="text-right text-xs font-light text-white/75 md:text-sm">
+          Call two numbers (1–26) · Match = <strong className="text-white">+2 pts</strong> &amp; go again
         </div>
       </div>
 
-      {/* 26 Cards — numbered 1 to 26, crisp high-contrast icons readable across the room */}
-      <div className="grid grid-cols-6 gap-2 sm:grid-cols-7 md:grid-cols-[repeat(13,minmax(0,1fr))] md:gap-2.5">
-        {activeBoard.board.map((c) => {
-          const sign = signMap[c.signId] || DEFAULT_MEMORY_SIGNS[0];
-          if (c.matched) {
+      {/* 26 BIG Cards — 7 columns × 4 rows (huge & readable from back of the hall!) */}
+      <div className="grid grid-cols-6 gap-2 md:grid-cols-[repeat(7,minmax(0,1fr))] md:gap-2.5">
+        {board.map((c) => {
+          const sign = c.signId ? resolveMemorySign(c.signId) : null;
+          if (c.matched && sign) {
             return (
               <div
                 key={c.index}
-                className="flex aspect-[3/4] flex-col items-center justify-center border border-white/10 bg-white/5 opacity-25"
+                className="flex aspect-[4/3] flex-col items-center justify-center overflow-hidden border border-emeraldLux/45 bg-white/15 p-1 opacity-40"
               >
-                <span className="text-lg">{sign.symbol}</span>
+                <img
+                  src={sign.image}
+                  alt={sign.label}
+                  className="h-full max-h-[70%] w-full object-contain"
+                />
+                <span className="truncate text-[9px] font-light text-white/85 md:text-[10px]">
+                  #{c.index + 1} · {sign.label}
+                </span>
               </div>
             );
           }
-          if (c.flipped) {
+          if (c.flipped && sign) {
             return (
               <div
                 key={c.index}
-                className="flex aspect-[3/4] flex-col items-center justify-center border-2 text-center"
-                style={{ borderColor: sign.color, backgroundColor: sign.bg }}
+                className="flex aspect-[4/3] flex-col items-center justify-between overflow-hidden border-2 bg-[#F5F5F3] p-1 text-center shadow-sm"
+                style={{ borderColor: sign.color }}
               >
-                <span className="text-2xl leading-none md:text-3xl" style={{ color: sign.color }}>
-                  {sign.symbol}
-                </span>
-                <span className="mt-1 text-[9px] font-medium uppercase tracking-wide text-white/90">
+                <img
+                  src={sign.image}
+                  alt={sign.label}
+                  className="min-h-0 w-full flex-1 object-contain"
+                />
+                <span
+                  className="w-full truncate px-1 py-0.5 text-[10px] font-semibold leading-tight text-white md:text-xs"
+                  style={{ backgroundColor: sign.color }}
+                >
                   {sign.label}
                 </span>
               </div>
@@ -288,7 +312,7 @@ function MemoryView({ game, players }) {
           return (
             <div
               key={c.index}
-              className="flex aspect-[3/4] items-center justify-center border border-white/35 bg-bottleDark font-display text-lg text-white md:text-2xl"
+              className="flex aspect-[4/3] items-center justify-center border border-white/40 bg-bottleDark font-display text-2xl text-white md:text-4xl"
             >
               {c.index + 1}
             </div>
@@ -296,21 +320,23 @@ function MemoryView({ game, players }) {
         })}
       </div>
 
-      {/* Group scores */}
-      <div className="flex flex-wrap justify-center gap-2 pt-1">
-        {standings.map((s) => (
-          <div
-            key={s.userId}
-            className={`border px-3 py-1 text-xs md:text-sm ${
-              s.userId === turnUid && !activeBoard.done
-                ? 'border-crimson bg-crimson text-white font-medium'
-                : 'border-white/25 bg-bottleDark text-white/90'
-            }`}
-          >
-            {uname(players, s.userId)}: <strong className="tabular-nums">{s.points}</strong>
-          </div>
-        ))}
-      </div>
+      {/* Group scores strip */}
+      {standings.length > 0 && (
+        <div className="flex flex-wrap justify-center gap-2 pt-1">
+          {standings.map((s) => (
+            <div
+              key={s.userId}
+              className={`border px-3 py-1 text-xs md:text-sm ${
+                s.userId === turnUid && !activeBoard.done
+                  ? 'border-crimson bg-crimson text-white font-medium'
+                  : 'border-white/25 bg-bottleDark text-white/90'
+              }`}
+            >
+              {uname(players, s.userId)}: <strong className="tabular-nums">{s.points}</strong>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -416,7 +442,7 @@ export default function ProjectorGameBoard({ game, players, stepIndex, timerSecL
   if (game.type === 'stopwatch' && game.state?.entries) {
     return <StopwatchView game={game} players={players} serverOffsetMs={serverOffsetMs} />;
   }
-  if (game.type === 'memory' && game.state?.groups) {
+  if (game.type === 'memory') {
     return <MemoryView game={game} players={players} />;
   }
   if (game.type === 'groups8' && game.state?.groups) {

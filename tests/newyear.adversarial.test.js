@@ -1776,6 +1776,10 @@ test('29. Live party game engines invariants (knockout, stopwatch, memory, group
   assert.equal(memFinal.phase, 'final');
   assert.equal(memFinal.finalGroup.players.length, 6);
   assert.equal(memFinal.finalGroup.board.length, 26);
+  // New Karma Sutra image signs + legacy ID fallback mapping
+  assert.equal(eng.DEFAULT_MEMORY_SIGNS.length, 13);
+  assert.ok(eng.resolveMemorySign('head-spinner').image.startsWith('./memory/'));
+  assert.ok(eng.resolveMemorySign('star').image.startsWith('./memory/'));
 
   // --- GAMING COUCH GROUPS OF 8 ---
   const g8Small = eng.createGroups8State(['x1', 'x2', 'x3', 'x4', 'x5', 'x6', 'x7', 'x8'], rng);
