@@ -1,7 +1,7 @@
 /**
  * Reliable Web Audio API cue player for projector & admin test buttons.
  * - Admin DRINK! cue: `drink-admin.aac` (1:10 - 1:14) at 1.0x speed
- * - Guest drink request cue: `drink-guest.aac` (1:18 - 1:20) at 0.75x speed
+ * - Guest drink request cue: `drink-guest.aac` (1:18 - 1:21) at 1.0x speed
  * Deduplicates optimistic + server-confirmed cues so audio never double-plays or cuts off.
  */
 
@@ -145,7 +145,7 @@ class DrinkAudioEngine {
       this.stop();
       const src = ctx.createBufferSource();
       src.buffer = buf;
-      src.playbackRate.value = safeKind === 'guest' ? 0.75 : 1.0;
+      src.playbackRate.value = 1.0;
       const gain = ctx.createGain();
       gain.gain.value = 1.0;
       src.connect(gain);
@@ -165,9 +165,7 @@ class DrinkAudioEngine {
     try {
       const el = new Audio(url);
       el.volume = 1.0;
-      el.playbackRate = isGuest ? 0.75 : 1.0;
-      if ('preservesPitch' in el) el.preservesPitch = !isGuest;
-      if ('webkitPreservesPitch' in el) el.webkitPreservesPitch = !isGuest;
+      el.playbackRate = 1.0;
       this.lastPlayedByKind[kind] = Date.now();
       const p = el.play();
       if (p && typeof p.then === 'function') {

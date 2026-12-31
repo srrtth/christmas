@@ -449,7 +449,7 @@ export default function AdminProjectorPanel({
                 className="border border-white/25 py-1.5 text-[11px] text-white/85 hover:border-white"
                 style={{ borderRadius: '2px' }}
               >
-                Test guest cue (0.75×)
+                Test guest cue (1:18–1:21)
               </button>
             </div>
           </div>
