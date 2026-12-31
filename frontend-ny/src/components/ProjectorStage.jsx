@@ -41,6 +41,7 @@ export default function ProjectorStage({
   scope = 'admin',
   mirrorStream = null,
   mirrorActive = false,
+  mirrorVisible = true,
 }) {
   const [photos, setPhotos] = useState({});
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -49,16 +50,18 @@ export default function ProjectorStage({
   const railRef = useRef(null);
   const mirrorVideoRef = useRef(null);
 
+  const showMirror = Boolean((mirrorStream || mirrorActive) && mirrorVisible);
+
   useEffect(() => {
     const el = mirrorVideoRef.current;
     if (!el) return;
-    if (mirrorStream) {
+    if (mirrorStream && showMirror) {
       el.srcObject = mirrorStream;
       el.play?.().catch(() => {});
     } else {
       el.srcObject = null;
     }
-  }, [mirrorStream]);
+  }, [mirrorStream, showMirror]);
 
   const proj = snapshot?.projector || {
     centerMode: 'countdown',
@@ -208,10 +211,9 @@ export default function ProjectorStage({
   const textScaleClass =
     proj.textSize === 'lg' ? 'text-[1.12rem]' : proj.textSize === 'sm' ? 'text-[0.88rem]' : 'text-base';
 
-  const isBlank = !isMidnight && !mirrorStream && !mirrorActive && proj.centerMode === 'blank';
+  const isBlank = !isMidnight && !showMirror && proj.centerMode === 'blank';
   const centerOccupied =
-    Boolean(mirrorStream || mirrorActive) ||
-    (proj.centerMode !== 'countdown' && proj.centerMode !== 'blank');
+    showMirror || (proj.centerMode !== 'countdown' && proj.centerMode !== 'blank');
 
   const players = snapshot?.players || [];
   const leaderboard = snapshot?.leaderboard || [];
@@ -258,7 +260,7 @@ export default function ProjectorStage({
   }
 
   function renderCenterContent() {
-    if (mirrorStream || mirrorActive) {
+    if (showMirror) {
       if (preview) {
         return (
           <div className="flex aspect-video w-full max-w-2xl flex-col items-center justify-center border border-emeraldLux bg-bottleDark p-6 text-center">

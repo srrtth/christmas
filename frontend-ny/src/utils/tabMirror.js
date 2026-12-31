@@ -15,6 +15,7 @@ class TabMirrorSender {
     this.channel = null;
     this.stream = null;
     this.pc = null;
+    this.visible = true;
     this.onStateChange = null;
     this.handleSignal = this.handleSignal.bind(this);
   }
@@ -60,9 +61,26 @@ class TabMirrorSender {
     }
 
     this.ensureChannel();
+    this.visible = true;
     await this.negotiate();
-    this.onStateChange?.(true, videoTrack?.label || 'Chrome tab');
+    this.channel?.postMessage({ type: 'VISIBILITY', visible: true });
+    this.onStateChange?.(true, videoTrack?.label || 'Chrome tab', true);
     return videoTrack?.label || 'Chrome tab';
+  }
+
+  setVisible(nextVisible) {
+    this.visible = Boolean(nextVisible);
+    if (this.channel) {
+      try {
+        this.channel.postMessage({ type: 'VISIBILITY', visible: this.visible });
+      } catch {}
+    }
+    this.onStateChange?.(this.isActive(), this.stream?.getVideoTracks()[0]?.label || '', this.visible);
+    return this.visible;
+  }
+
+  isVisible() {
+    return this.visible;
   }
 
   async negotiate() {
@@ -92,6 +110,7 @@ class TabMirrorSender {
       type: 'OFFER',
       sdp: pc.localDescription.toJSON(),
       label: this.stream.getVideoTracks()[0]?.label || 'Chrome tab',
+      visible: this.visible,
     });
   }
 
@@ -139,7 +158,7 @@ class TabMirrorSender {
         this.channel.postMessage({ type: 'STOP' });
       } catch {}
     }
-    this.onStateChange?.(false, '');
+    this.onStateChange?.(false, '', false);
   }
 }
 
@@ -147,7 +166,7 @@ export const tabMirrorSender = new TabMirrorSender();
 
 /**
  * Receiver subscription for `#/projector` window.
- * Calls `onStream(mediaStream | null, label)` whenever mirroring starts, reconnects, or stops.
+ * Calls `onStream(mediaStream | null, label, visible)` whenever mirroring starts, toggles visibility, or stops.
  */
 export function subscribeTabMirror(onStream) {
   if (typeof window === 'undefined' || !('BroadcastChannel' in window) || !('RTCPeerConnection' in window)) {
@@ -157,6 +176,8 @@ export function subscribeTabMirror(onStream) {
   const ch = new BroadcastChannel(SIGNAL_CHANNEL);
   let pc = null;
   let currentLabel = '';
+  let currentStream = null;
+  let currentVisible = true;
 
   function cleanupPc() {
     if (pc) {
@@ -174,13 +195,24 @@ export function subscribeTabMirror(onStream) {
     if (msg.type === 'STOP') {
       cleanupPc();
       currentLabel = '';
-      onStream(null, '');
+      currentStream = null;
+      currentVisible = false;
+      onStream(null, '', false);
+      return;
+    }
+
+    if (msg.type === 'VISIBILITY') {
+      currentVisible = Boolean(msg.visible);
+      if (currentStream) {
+        onStream(currentStream, currentLabel, currentVisible);
+      }
       return;
     }
 
     if (msg.type === 'OFFER' && msg.sdp) {
       cleanupPc();
       currentLabel = msg.label || 'Chrome tab';
+      currentVisible = msg.visible !== false;
       pc = new RTCPeerConnection({ iceServers: [] });
 
       pc.onicecandidate = (iceEv) => {
@@ -191,12 +223,14 @@ export function subscribeTabMirror(onStream) {
 
       pc.ontrack = (trackEv) => {
         const stream = trackEv.streams?.[0] || new MediaStream([trackEv.track]);
-        onStream(stream, currentLabel);
+        currentStream = stream;
+        onStream(stream, currentLabel, currentVisible);
       };
 
       pc.onconnectionstatechange = () => {
         if (pc && (pc.connectionState === 'failed' || pc.connectionState === 'closed')) {
-          onStream(null, '');
+          currentStream = null;
+          onStream(null, '', false);
         }
       };
 
@@ -207,7 +241,8 @@ export function subscribeTabMirror(onStream) {
         ch.postMessage({ type: 'ANSWER', sdp: pc.localDescription.toJSON() });
       } catch {
         cleanupPc();
-        onStream(null, '');
+        currentStream = null;
+        onStream(null, '', false);
       }
       return;
     }

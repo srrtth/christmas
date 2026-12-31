@@ -22,6 +22,7 @@ export default function ProjectorView({ onToast }) {
   const [loggingIn, setLoggingIn] = useState(false);
   const [snapshot, setSnapshot] = useState(() => readCachedProjectorSnapshot());
   const [mirrorStream, setMirrorStream] = useState(null);
+  const [mirrorVisible, setMirrorVisible] = useState(true);
   const [offline, setOffline] = useState(false);
   const [soundUnlocked, setSoundUnlocked] = useState(() => drinkAudio.isUnlocked());
   const revRef = useRef(snapshot?.rev || 0);
@@ -127,8 +128,9 @@ export default function ProjectorView({ onToast }) {
   // Live Chrome tab mirror (YouTube / any tab) over local WebRTC loopback
   useEffect(() => {
     if (!authed) return undefined;
-    return subscribeTabMirror((stream) => {
+    return subscribeTabMirror((stream, _label, visible) => {
       setMirrorStream(stream);
+      setMirrorVisible(visible !== false);
     });
   }, [authed]);
 
@@ -202,6 +204,7 @@ export default function ProjectorView({ onToast }) {
         preview={false}
         scope="admin"
         mirrorStream={mirrorStream}
+        mirrorVisible={mirrorVisible}
       />
       {/* Disappears forever on first click anywhere inside the projector tab */}
       {!soundUnlocked && (

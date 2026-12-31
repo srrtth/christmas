@@ -95,6 +95,7 @@ export default function AdminProjectorPanel({
   const [ytInput, setYtInput] = useState('');
   const [ytTitle, setYtTitle] = useState('');
   const [mirrorActive, setMirrorActive] = useState(() => tabMirrorSender.isActive());
+  const [mirrorVisible, setMirrorVisible] = useState(() => tabMirrorSender.isVisible());
   const [mirrorLabel, setMirrorLabel] = useState('');
   const [showQrPreview, setShowQrPreview] = useState(false);
   const projectorAudioUnlockedRef = useRef(false);
@@ -120,11 +121,13 @@ export default function AdminProjectorPanel({
 
   async function handleStartMirror() {
     try {
-      const label = await tabMirrorSender.start((active, tabName) => {
+      const label = await tabMirrorSender.start((active, tabName, visible) => {
         setMirrorActive(active);
         setMirrorLabel(tabName || '');
+        if (typeof visible === 'boolean') setMirrorVisible(visible);
       });
       setMirrorActive(true);
+      setMirrorVisible(true);
       setMirrorLabel(label);
       onToast?.({ type: 'success', message: `Mirroring "${label}" live to projector!` });
     } catch (err) {
@@ -134,9 +137,25 @@ export default function AdminProjectorPanel({
     }
   }
 
+  function handleToggleMirrorOverlay() {
+    if (!mirrorActive) {
+      handleStartMirror();
+      return;
+    }
+    const next = tabMirrorSender.setVisible(!mirrorVisible);
+    setMirrorVisible(next);
+    onToast?.({
+      type: 'info',
+      message: next
+        ? 'YouTube overlay ON (shown on projector)'
+        : 'YouTube overlay OFF (music keeps playing in background)',
+    });
+  }
+
   function handleStopMirror() {
     tabMirrorSender.stop();
     setMirrorActive(false);
+    setMirrorVisible(false);
     setMirrorLabel('');
     onToast?.({ type: 'info', message: 'Stopped tab mirror — projector returned to previous screen.' });
   }
@@ -379,6 +398,7 @@ export default function AdminProjectorPanel({
             preview
             scope="admin"
             mirrorActive={mirrorActive}
+            mirrorVisible={mirrorVisible}
           />
           <p className="text-[11px] font-light text-white/60">
             Extended display syncs instantaneously (&lt;10 ms) via BroadcastChannel + saves to server for refreshes and second devices.
@@ -470,6 +490,24 @@ export default function AdminProjectorPanel({
               style={{ borderRadius: '2px' }}
             >
               Stop (4s)
+            </button>
+            <button
+              type="button"
+              onClick={handleToggleMirrorOverlay}
+              className={`w-full border py-3.5 text-sm font-medium transition-colors ${
+                mirrorActive && mirrorVisible
+                  ? 'border-crimson bg-crimson text-white'
+                  : mirrorActive
+                    ? 'border-emeraldLux bg-bottleDark text-emeraldLux hover:bg-emeraldLux hover:text-white'
+                    : 'border-white/35 bg-bottleDark text-white hover:border-white'
+              }`}
+              style={{ borderRadius: '2px' }}
+            >
+              {mirrorActive
+                ? mirrorVisible
+                  ? 'YouTube overlay: ON (click to hide)'
+                  : 'YouTube overlay: OFF (click to show)'
+                : 'YouTube overlay: OFF (pick tab)'}
             </button>
             <button
               type="button"
