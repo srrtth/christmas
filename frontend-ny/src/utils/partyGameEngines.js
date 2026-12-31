@@ -19,19 +19,19 @@ export const POINTS = {
 export const BALLOON_MAX_MS = 90000;
 
 export const DEFAULT_MEMORY_SIGNS = [
-  { id: 'head-spinner', image: './memory/head-spinner.jpg', symbol: '01', label: 'Head Spinner', color: '#EAB308', bg: '#F5F5F3' },
-  { id: 'counter-top', image: './memory/counter-top.jpg', symbol: '02', label: 'Counter Top', color: '#F43F5E', bg: '#F5F5F3' },
-  { id: 'wheelbarrow', image: './memory/wheelbarrow.jpg', symbol: '03', label: 'Wheelbarrow', color: '#F59E0B', bg: '#F5F5F3' },
-  { id: 'lap-dance', image: './memory/lap-dance.jpg', symbol: '04', label: 'Lap Dance', color: '#38BDF8', bg: '#F5F5F3' },
-  { id: 'vertical-split', image: './memory/vertical-split.jpg', symbol: '05', label: 'Vertical Split', color: '#C084FC', bg: '#F5F5F3' },
-  { id: 'octolust', image: './memory/octolust.jpg', symbol: '06', label: 'Octolust', color: '#2DD4BF', bg: '#F5F5F3' },
-  { id: 'pillow-pump', image: './memory/pillow-pump.jpg', symbol: '07', label: 'Pillow Pump', color: '#FB923C', bg: '#F5F5F3' },
-  { id: 'row-your-boat', image: './memory/row-your-boat.jpg', symbol: '08', label: 'Row Your Boat', color: '#F472B6', bg: '#F5F5F3' },
-  { id: 'stairway', image: './memory/stairway.jpg', symbol: '09', label: 'Stairway', color: '#22D3EE', bg: '#F5F5F3' },
-  { id: 'tree-huggers', image: './memory/tree-huggers.jpg', symbol: '10', label: 'Tree Huggers', color: '#10B981', bg: '#F5F5F3' },
-  { id: 'sixty-nine', image: './memory/sixty-nine.jpg', symbol: '11', label: 'Sixty-Nine', color: '#EF4444', bg: '#F5F5F3' },
-  { id: 'making-bed', image: './memory/making-bed.jpg', symbol: '12', label: 'Making the Bed', color: '#6366F1', bg: '#F5F5F3' },
-  { id: 'supernova', image: './memory/supernova.jpg', symbol: '13', label: 'Supernova', color: '#D946EF', bg: '#F5F5F3' },
+  { id: 'head-spinner', image: './memory/head-spinner.jpg?v=2', symbol: '01', label: 'Head Spinner', color: '#EAB308', bg: '#F6F6F4' },
+  { id: 'counter-top', image: './memory/counter-top.jpg?v=2', symbol: '02', label: 'Counter Top', color: '#F43F5E', bg: '#F6F6F4' },
+  { id: 'wheelbarrow', image: './memory/wheelbarrow.jpg?v=2', symbol: '03', label: 'Wheelbarrow', color: '#F59E0B', bg: '#F6F6F4' },
+  { id: 'lap-dance', image: './memory/lap-dance.jpg?v=2', symbol: '04', label: 'Lap Dance', color: '#38BDF8', bg: '#F6F6F4' },
+  { id: 'vertical-split', image: './memory/vertical-split.jpg?v=2', symbol: '05', label: 'Vertical Split', color: '#C084FC', bg: '#F6F6F4' },
+  { id: 'octolust', image: './memory/octolust.jpg?v=2', symbol: '06', label: 'Octolust', color: '#2DD4BF', bg: '#F6F6F4' },
+  { id: 'pillow-pump', image: './memory/pillow-pump.jpg?v=2', symbol: '07', label: 'Pillow Pump', color: '#FB923C', bg: '#F6F6F4' },
+  { id: 'row-your-boat', image: './memory/row-your-boat.jpg?v=2', symbol: '08', label: 'Row Your Boat', color: '#F472B6', bg: '#F6F6F4' },
+  { id: 'stairway', image: './memory/stairway.jpg?v=2', symbol: '09', label: 'Stairway', color: '#22D3EE', bg: '#F6F6F4' },
+  { id: 'tree-huggers', image: './memory/tree-huggers.jpg?v=2', symbol: '10', label: 'Tree Huggers', color: '#10B981', bg: '#F6F6F4' },
+  { id: 'sixty-nine', image: './memory/sixty-nine.jpg?v=2', symbol: '11', label: 'Sixty-Nine', color: '#EF4444', bg: '#F6F6F4' },
+  { id: 'making-bed', image: './memory/making-bed.jpg?v=2', symbol: '12', label: 'Making the Bed', color: '#6366F1', bg: '#F6F6F4' },
+  { id: 'supernova', image: './memory/supernova.jpg?v=2', symbol: '13', label: 'Supernova', color: '#D946EF', bg: '#F6F6F4' },
 ];
 
 const LEGACY_SIGN_IDS = [

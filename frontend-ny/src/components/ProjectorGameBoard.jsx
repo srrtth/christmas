@@ -245,9 +245,14 @@ function MemoryView({ game, players }) {
       }));
   const standings = activeBoard ? getMemoryGroupStandings(activeBoard) : [];
   const turnUid = activeBoard?.players?.[activeBoard.turnIndex];
+  const activeFlipped = activeBoard
+    ? (activeBoard.flippedIndices || [])
+        .map((idx) => board[idx])
+        .filter((c) => c && c.flipped && !c.matched)
+    : [];
 
   return (
-    <div className="w-full max-w-6xl space-y-4 border-y border-white/30 bg-bottle/95 px-5 py-4 text-center">
+    <div className="relative w-full max-w-6xl space-y-4 border-y border-white/30 bg-bottle/95 px-5 py-4 text-center">
       {/* Top header: Group + Current turn */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/20 pb-3">
         <div className="text-left">
@@ -275,14 +280,14 @@ function MemoryView({ game, players }) {
             return (
               <div
                 key={c.index}
-                className="flex aspect-[4/3] flex-col items-center justify-center overflow-hidden border border-emeraldLux/45 bg-white/15 p-1 opacity-40"
+                className="flex aspect-square flex-col items-center justify-between overflow-hidden border border-emeraldLux/50 bg-[#F6F6F4]/85 p-0.5 opacity-55"
               >
                 <img
                   src={sign.image}
                   alt={sign.label}
-                  className="h-full max-h-[70%] w-full object-contain"
+                  className="min-h-0 w-full flex-1 object-contain"
                 />
-                <span className="truncate text-[9px] font-light text-white/85 md:text-[10px]">
+                <span className="w-full truncate bg-bottle/85 px-1 text-[9px] font-medium text-white md:text-[10px]">
                   #{c.index + 1} · {sign.label}
                 </span>
               </div>
@@ -292,7 +297,7 @@ function MemoryView({ game, players }) {
             return (
               <div
                 key={c.index}
-                className="flex aspect-[4/3] flex-col items-center justify-between overflow-hidden border-2 bg-[#F5F5F3] p-1 text-center shadow-sm"
+                className="flex aspect-square flex-col items-center justify-between overflow-hidden border-2 bg-[#F6F6F4] p-0.5 text-center"
                 style={{ borderColor: sign.color }}
               >
                 <img
@@ -312,13 +317,50 @@ function MemoryView({ game, players }) {
           return (
             <div
               key={c.index}
-              className="flex aspect-[4/3] items-center justify-center border border-white/40 bg-bottleDark font-display text-2xl text-white md:text-4xl"
+              className="flex aspect-square items-center justify-center border border-white/40 bg-bottleDark font-display text-2xl text-white md:text-4xl"
             >
               {c.index + 1}
             </div>
           );
         })}
       </div>
+
+      {/* MASSIVE SPOTLIGHT ZOOM when 1 or 2 cards are flipped so back of the hall sees crystal clear! */}
+      {activeFlipped.length > 0 && (
+        <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-4 bg-bottle/88 p-4">
+          <div className="flex flex-wrap items-center justify-center gap-6 md:gap-10">
+            {activeFlipped.map((fc) => {
+              const s = resolveMemorySign(fc.signId);
+              return (
+                <div
+                  key={fc.index}
+                  className="flex w-52 flex-col overflow-hidden border-4 bg-[#F6F6F4] md:w-80"
+                  style={{ borderColor: s.color }}
+                >
+                  <div className="flex aspect-square w-full items-center justify-center p-2">
+                    <img
+                      src={s.image}
+                      alt={s.label}
+                      className="h-full w-full object-contain"
+                    />
+                  </div>
+                  <div
+                    className="px-3 py-2 text-center font-display text-xl font-medium text-white md:text-3xl"
+                    style={{ backgroundColor: s.color }}
+                  >
+                    #{fc.index + 1} · {s.label}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {activeBoard?.pendingMismatch && (
+            <div className="bg-crimson px-5 py-1.5 font-display text-lg text-white md:text-2xl">
+              Not a match — remember where they are!
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Group scores strip */}
       {standings.length > 0 && (
