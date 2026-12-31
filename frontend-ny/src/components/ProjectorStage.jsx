@@ -234,8 +234,9 @@ export default function ProjectorStage({
     proj.centerMode === 'game' &&
     snapshot?.activeGame?.type === 'memory' &&
     (proj.activeStepIndex === null || proj.activeStepIndex === undefined);
-  const showLeftRail = toggles.showPlayers && !isMemoryWide;
-  const showRightRail = toggles.showLeaderboard && !isMemoryWide;
+  const isWelcomeGuideWide = !showMirror && proj.centerMode === 'welcome_guide';
+  const showLeftRail = toggles.showPlayers && !isMemoryWide && !isWelcomeGuideWide;
+  const showRightRail = toggles.showLeaderboard && !isMemoryWide && !isWelcomeGuideWide;
 
   const players = snapshot?.players || [];
   const leaderboard = snapshot?.leaderboard || [];
@@ -431,6 +432,84 @@ export default function ProjectorStage({
           <p className="text-xs font-light text-bottle/65">
             Ask for drinks &amp; request songs live from your phone
           </p>
+        </div>
+      );
+    }
+
+    if (proj.centerMode === 'welcome_guide' && snapshot?.partyCode) {
+      return (
+        <div className="lux-light grid w-full max-w-5xl items-center gap-8 border-t-4 border-crimson px-8 py-8 text-left md:grid-cols-12 md:px-10 md:py-10">
+          {/* LEFT: QR + Party Code */}
+          <div className="flex flex-col items-center gap-4 text-center md:col-span-5 md:border-r md:border-bottle/15 md:pr-8">
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emeraldLux">
+              Welcome to 2027
+            </p>
+            <div className="border-2 border-bottle/20 bg-softWhite p-3">
+              <PartyQrCode code={snapshot.partyCode} size={preview ? 110 : 250} />
+            </div>
+            <div>
+              <p className="text-xs font-light text-bottle/70">Party entry code</p>
+              <div className="font-display text-5xl tracking-[0.26em] text-bottle md:text-6xl">
+                {snapshot.partyCode}
+              </div>
+            </div>
+            <p className="text-xs font-medium text-bottle/75">
+              srrtth.github.io/christmas
+            </p>
+          </div>
+
+          {/* RIGHT: Clear 3-step guest instructions */}
+          <div className="space-y-5 md:col-span-7">
+            <div>
+              <p className="text-xs font-medium tracking-widest text-crimson">
+                {snapshot?.appName || 'Sree Eshwara Nilayam'}
+              </p>
+              <h2 className="mt-1 font-display text-3xl font-normal leading-tight text-bottle md:text-5xl">
+                How to join the fun tonight
+              </h2>
+            </div>
+
+            <ol className="space-y-4">
+              <li className="flex items-start gap-4 border-b border-bottle/15 pb-3.5">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center bg-bottle font-display text-base text-white">
+                  1
+                </span>
+                <div>
+                  <p className="font-display text-lg text-bottle md:text-2xl">Scan &amp; enter the party</p>
+                  <p className="text-xs font-light leading-relaxed text-bottle/80 md:text-base">
+                    Scan the QR code (or open the app → <strong>Enter party</strong> → enter code{' '}
+                    <strong>{snapshot.partyCode}</strong>). New? Sign up in 30 seconds!
+                  </p>
+                </div>
+              </li>
+              <li className="flex items-start gap-4 border-b border-bottle/15 pb-3.5">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center bg-crimson font-display text-base text-white">
+                  2
+                </span>
+                <div>
+                  <p className="font-display text-lg text-bottle md:text-2xl">Ask for a drink 🍻</p>
+                  <p className="text-xs font-light leading-relaxed text-bottle/80 md:text-base">
+                    Inside the live party screen, tap <strong>Ask for a drink</strong> to pop up on the big screen (up to 5 per guest!).
+                  </p>
+                </div>
+              </li>
+              <li className="flex items-start gap-4">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center bg-emeraldLux font-display text-base text-white">
+                  3
+                </span>
+                <div>
+                  <p className="font-display text-lg text-bottle md:text-2xl">Request songs</p>
+                  <p className="text-xs font-light leading-relaxed text-bottle/80 md:text-base">
+                    From your <strong>Home</strong> screen, add songs straight to the DJ queue (up to 3 songs per hour).
+                  </p>
+                </div>
+              </li>
+            </ol>
+
+            <p className="pt-1 text-xs font-light text-bottle/65 md:text-sm">
+              Don’t forget to play <strong>Road to the Party</strong> &amp; finish your <strong>Drinks check</strong> from Home!
+            </p>
+          </div>
         </div>
       );
     }

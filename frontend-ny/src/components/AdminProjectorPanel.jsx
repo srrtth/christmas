@@ -175,6 +175,7 @@ export default function AdminProjectorPanel({
   const drinkRequests = partyState?.partyNight?.drinkRequests || [];
   const partyCode = partyState?.partyNight?.partyCode || snapshot?.partyCode || '—';
   const isCodeShown = proj.centerMode === 'party_code';
+  const isWelcomeGuideShown = proj.centerMode === 'welcome_guide';
 
   async function patchProjector(patch, optimisticLabel = '') {
     // Guarantee sound plays on laptop/projector speakers when Admin presses DRINK!
@@ -422,6 +423,26 @@ export default function AdminProjectorPanel({
                 New code
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={() =>
+                patchProjector(
+                  { centerMode: isWelcomeGuideShown ? 'countdown' : 'welcome_guide', overlay: null },
+                  isWelcomeGuideShown
+                    ? 'Welcome guide hidden from projector'
+                    : 'Showing Welcome guide + QR on projector!'
+                )
+              }
+              className={`w-full py-2.5 text-xs font-medium transition-opacity hover:opacity-90 ${
+                isWelcomeGuideShown
+                  ? 'bg-crimson text-white'
+                  : 'border border-white/40 bg-white text-bottle'
+              }`}
+              style={{ borderRadius: '2px' }}
+            >
+              {isWelcomeGuideShown ? 'Hide welcome guide' : 'Show welcome guide + QR'}
+            </button>
 
             <div className="grid grid-cols-2 gap-2">
               <button

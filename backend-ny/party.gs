@@ -39,6 +39,7 @@ var PartyNight = (function () {
     music: true,
     youtube: true,
     party_code: true,
+    welcome_guide: true,
     blank: true,
   };
   var VALID_FW = { off: true, subtle: true, rich: true, barrage: true };
